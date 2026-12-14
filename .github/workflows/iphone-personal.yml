@@ -1,0 +1,60 @@
+name: TuSochi IPA for personal device signing
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: API URL reachable from the iPhone
+        required: true
+        type: string
+      web_url:
+        description: Public pages and partner site URL reachable from the iPhone
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 55
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+      EXPO_PUBLIC_WEB_URL: ${{ inputs.web_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Generate the native iOS project and install pods
+        working-directory: apps/mobile
+        run: |
+          pnpm exec expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Build for a physical device and package the app
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace TuSochi.xcworkspace -scheme TuSochi \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/TuSochi.app"
+          test -s "$app/main.jsbundle"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+          xcrun lipo -verify_arch arm64 "$app/$executable"
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          ditto "$app" "$RUNNER_TEMP/package/Payload/TuSochi.app"
+          cd "$RUNNER_TEMP/package"
+          ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/TuSochi-personal.ipa"
+          unzip -tq "$GITHUB_WORKSPACE/TuSochi-personal.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TuSochi-personal-IPA
+          path: TuSochi-personal.ipa
+          if-no-files-found: error
+          retention-days: 3

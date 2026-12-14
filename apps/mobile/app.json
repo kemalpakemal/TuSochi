@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "TuSochi",
+    "slug": "tusochi",
+    "version": "0.1.0",
+    "scheme": "tusochi",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.tusochi.demo",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocalNetworkUsageDescription": "TuSochi подключается к тестовому серверу в вашей сети, чтобы загружать афишу и отправлять заявки на бронь.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "app.tusochi.demo",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "web": {
+      "bundler": "metro",
+      "name": "TuSochi · Тестовая сборка"
+    },
+    "updates": {
+      "enabled": false
+    },
+    "icon": "./assets/icon.png",
+    "extra": {
+      "eas": {
+        "projectId": "5b301e42-3823-4c5b-a24a-b04dcbb00748"
+      }
+    },
+    "owner": "monfredos-team"
+  }
+}

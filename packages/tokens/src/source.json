@@ -1,0 +1,224 @@
+{
+  "version": "1.2.0",
+  "brand": {
+    "primary": "#D91466",
+    "primaryHover": "#E41973",
+    "primaryPressed": "#B50B55",
+    "primaryInk": "#FFFFFF",
+    "secondary": "#7C3AED",
+    "secondaryHover": "#6D28D9",
+    "secondaryPressed": "#5B21B6",
+    "secondaryInk": "#FFFFFF",
+    "focusRing": "#B89AFF",
+    "gradientPromotional": "linear-gradient(135deg, #D91466 0%, #7C3AED 100%)"
+  },
+  "themes": {
+    "dark": {
+      "background": {
+        "canvas": "#080A0F",
+        "surface": "#11141B",
+        "surfaceRaised": "#181C25",
+        "surfaceElevated": "#202530",
+        "overlay": "rgba(4, 6, 12, 0.72)",
+        "imageScrim": "linear-gradient(180deg, rgba(4, 6, 12, 0) 15%, rgba(4, 6, 12, 0.82) 100%)"
+      },
+      "text": {
+        "primary": "#F5F6FA",
+        "secondary": "#A3ADBE",
+        "tertiary": "#8994A8",
+        "inverse": "#171923",
+        "link": "#B89AFF",
+        "onPrimary": "#FFFFFF",
+        "onSecondary": "#FFFFFF"
+      },
+      "border": {
+        "default": "#292D37",
+        "subtle": "#232A38",
+        "strong": "#414B5E",
+        "focus": "#B89AFF"
+      },
+      "icon": {
+        "primary": "#F5F6FA",
+        "secondary": "#A3ADBE",
+        "tertiary": "#8994A8",
+        "inverse": "#171923"
+      },
+      "status": {
+        "success": {
+          "foreground": "#35D99A",
+          "background": "#102B24",
+          "border": "#1C5944"
+        },
+        "error": {
+          "foreground": "#FF7885",
+          "background": "#351D25",
+          "border": "#6A3440"
+        },
+        "warning": {
+          "foreground": "#F4C35E",
+          "background": "#342B18",
+          "border": "#6C5524"
+        },
+        "info": {
+          "foreground": "#82BEFF",
+          "background": "#172A40",
+          "border": "#2D5279"
+        }
+      },
+      "disabled": {
+        "background": "#292E3B",
+        "foreground": "#929BAD",
+        "border": "#343B4B"
+      }
+    },
+    "light": {
+      "background": {
+        "canvas": "#F7F7FA",
+        "surface": "#FFFFFF",
+        "surfaceRaised": "#F0F1F5",
+        "surfaceElevated": "#FFFFFF",
+        "overlay": "rgba(20, 24, 36, 0.48)",
+        "imageScrim": "linear-gradient(180deg, rgba(20, 24, 36, 0) 15%, rgba(20, 24, 36, 0.78) 100%)"
+      },
+      "text": {
+        "primary": "#171923",
+        "secondary": "#626B7B",
+        "tertiary": "#626B7B",
+        "inverse": "#FFFFFF",
+        "link": "#6D28D9",
+        "onPrimary": "#FFFFFF",
+        "onSecondary": "#FFFFFF"
+      },
+      "border": {
+        "default": "#E3E6ED",
+        "subtle": "#ECEEF3",
+        "strong": "#C8CED9",
+        "focus": "#6D28D9"
+      },
+      "icon": {
+        "primary": "#171923",
+        "secondary": "#626B7B",
+        "tertiary": "#626B7B",
+        "inverse": "#FFFFFF"
+      },
+      "status": {
+        "success": {
+          "foreground": "#0B7751",
+          "background": "#E4F5EC",
+          "border": "#B9E7D0"
+        },
+        "error": {
+          "foreground": "#B9384A",
+          "background": "#FCE9EC",
+          "border": "#F3C2CA"
+        },
+        "warning": {
+          "foreground": "#8A5B00",
+          "background": "#FFF4D8",
+          "border": "#F0D99B"
+        },
+        "info": {
+          "foreground": "#1F5D9B",
+          "background": "#E8F2FF",
+          "border": "#C3DDFB"
+        }
+      },
+      "disabled": {
+        "background": "#E7E9EF",
+        "foreground": "#606A7A",
+        "border": "#D8DCE5"
+      }
+    }
+  },
+  "buttons": {
+    "primary": {
+      "background": "#D91466",
+      "foreground": "#FFFFFF",
+      "hoverBackground": "#E41973",
+      "pressedBackground": "#B50B55",
+      "disabledBackground": "#292E3B",
+      "disabledForeground": "#929BAD",
+      "radius": 14,
+      "height": 52,
+      "fontWeight": 700
+    },
+    "secondary": {
+      "background": "#7C3AED",
+      "foreground": "#FFFFFF",
+      "hoverBackground": "#6D28D9",
+      "pressedBackground": "#5B21B6",
+      "disabledBackground": "#292E3B",
+      "disabledForeground": "#929BAD",
+      "radius": 14,
+      "height": 52,
+      "fontWeight": 700
+    },
+    "tertiary": {
+      "background": "transparent",
+      "foregroundDark": "#F5F6FA",
+      "foregroundLight": "#171923",
+      "borderDark": "#414B5E",
+      "borderLight": "#C8CED9",
+      "radius": 14,
+      "height": 48
+    },
+    "focus": {
+      "ring": "#B89AFF",
+      "width": 2,
+      "offset": 2
+    }
+  },
+  "eventCards": {
+    "backgroundDark": "#181C25",
+    "backgroundLight": "#FFFFFF",
+    "borderDark": "#292D37",
+    "borderLight": "#E3E6ED",
+    "titleDark": "#F5F6FA",
+    "titleLight": "#171923",
+    "metadataDark": "#A3ADBE",
+    "metadataLight": "#626B7B",
+    "price": {
+      "dark": "#D91466",
+      "light": "#B92D49"
+    },
+    "imageScrimDark": "linear-gradient(180deg, rgba(4, 6, 12, 0) 15%, rgba(4, 6, 12, 0.82) 100%)",
+    "badges": {
+      "tonightBackground": "#D91466",
+      "tonightForeground": "#FFFFFF",
+      "sellingFastBackgroundDark": "#342B18",
+      "sellingFastForegroundDark": "#F4C35E",
+      "sellingFastBackgroundLight": "#FFF4D8",
+      "sellingFastForegroundLight": "#8A5B00",
+      "verifiedBackgroundDark": "#102B24",
+      "verifiedForegroundDark": "#35D99A",
+      "verifiedBackgroundLight": "#E4F5EC",
+      "verifiedForegroundLight": "#0B7751"
+    },
+    "radius": 18,
+    "compact": {
+      "layout": "wide-image-card",
+      "aspectRatio": "approx-16:9",
+      "favoritePlacement": "trailing-middle",
+      "timeBadgePlacement": "image-overlay"
+    },
+    "poster": {
+      "layout": "vertical-feed",
+      "imagePlacement": "top-full-width",
+      "metadataPlacement": "below-title"
+    }
+  },
+  "layout": {
+    "screen": {
+      "horizontalPadding": 16,
+      "verticalSectionGap": 16,
+      "contentMaxWidth": 560
+    },
+    "topBar": {
+      "minHeight": 48,
+      "horizontalPadding": 16,
+      "logoAlignment": "leading",
+      "locationAlignment": "trailing"
+    },
+    "bottomNavHeight": 64
+  }
+}
