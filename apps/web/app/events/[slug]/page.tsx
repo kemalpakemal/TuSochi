@@ -1,65 +1,132 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { dateLabel, timeLabel } from "@tusochi/shared";
-import { getEvent, getCatalog } from "../../../lib/api";
-import { Artwork } from "../../../components/Artwork";
-import { BookingRequest } from "../../../components/BookingRequest";
+import { getEvent } from "../../../lib/api.ts";
+import { formatRuDate, formatRuTime } from "../../../lib/sochi-time.ts";
+import { Artwork } from "../../../components/Artwork.tsx";
+import { VenueActions } from "../../../components/VenueActions.tsx";
+import { BookingRequest } from "../../../components/BookingRequest.tsx";
+
 export const dynamic = "force-dynamic";
+
 type Props = { params: Promise<{ slug: string }> };
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const e = await getEvent((await params).slug);
-  return e
+  const data = await getEvent((await params).slug);
+  return data
     ? {
-        title: e.name,
-        description: e.description,
+        title: data.event.name,
+        description: data.event.description,
         openGraph: {
-          title: e.name,
-          description: e.description,
+          title: data.event.name,
+          description: data.event.description,
           images: ["/opengraph-image"],
           type: "website",
         },
       }
-    : { title: "Не найдено" };
+    : { title: "Событие не найдено" };
 }
+
 export default async function EventPage({ params }: Props) {
-  const event = await getEvent((await params).slug);
-  if (!event) notFound();
-  const venue = (await getCatalog()).venues.find((v) => v.id === event.venueId);
-  if (!venue) notFound();
+  const data = await getEvent((await params).slug);
+  if (!data) notFound();
+  const { event, venue } = data;
+
   return (
     <>
       <Link className="back" href="/">
-        ← В афишу
+        ← Назад к афише
       </Link>
+
       <div className="detail">
         <div className="stack">
-          <Artwork index={event.artwork} photo={event.photos?.[0]} />
-          {event.photos?.slice(1).map((photo, i) => (
-            <Artwork key={i} photo={photo} />
-          ))}
-          <span className="label">
-            {dateLabel(event.startsAt)} · {timeLabel(event.startsAt)} (МСК) ·
-            18+
-          </span>
+          <Artwork
+            index={0}
+            photo={event.coverPhoto}
+            alt={event.name}
+            className="detail-gallery"
+          />
+
+          <div className="meta-line tabular">
+            <span className="meta-accent">{event.categoryLabel}</span>
+            <span>·</span>
+            <span>{formatRuDate(event.startsAt)}</span>
+            <span>·</span>
+            <span>
+              {formatRuTime(event.startsAt)} — {formatRuTime(event.endsAt)} (МСК)
+            </span>
+            <span>·</span>
+            <span>{event.ageLabel}</span>
+          </div>
+
           <h1>{event.name}</h1>
           <p>{event.description}</p>
-          <div className="card">
-            <h3>{event.artist}</h3>
+
+          {event.specialOffers && (
+            <div className="notice">
+              <strong>Бонус события:</strong> {event.specialOffers}
+            </div>
+          )}
+
+          <div className="card stack">
+            <h3>Детали программы</h3>
+            <div className="meta-line">
+              {event.artist && (
+                <>
+                  <strong>Артист / лайн-ап:</strong>
+                  <span>{event.artist}</span>
+                  <span>·</span>
+                </>
+              )}
+              <span>{event.entryInfo}</span>
+              {event.priceRub > 0 && (
+                <>
+                  <span>·</span>
+                  <span className="tabular">{event.priceRub} ₽</span>
+                </>
+              )}
+            </div>
+
+            <h3>Площадка</h3>
             <p className="muted">
-              До {timeLabel(event.endsAt)} {dateLabel(event.endsAt)}
-              <br />
-              {event.entryInfo}
+              {venue.name} · {venue.district} · {venue.address}
             </p>
-            <Artwork index={5} photo={venue.photos?.[0]} />
-            <h3>О заведении</h3>
-            <p>{venue.description}</p>
-            <Link className="button secondary" href={`/venues/${venue.slug}`}>
-              {venue.name} · {venue.kind} ↗
-            </Link>
+            <div>
+              <Link className="button secondary" href={`/venues/${venue.slug}`}>
+                Открыть страницу заведения ↗
+              </Link>
+            </div>
           </div>
+
+          {event.media.length > 0 && (
+            <div className="grid-2">
+              {event.media.map((m, idx) => (
+                <Artwork
+                  key={m.id}
+                  index={idx}
+                  photo={m.url}
+                  alt={m.caption || event.name}
+                />
+              ))}
+            </div>
+          )}
         </div>
-        <BookingRequest venue={venue} event={event} />
+
+        <div className="stack">
+          <VenueActions
+            venueId={venue.id}
+            venueSlug={venue.slug}
+            venueName={venue.name}
+            venueAddress={venue.address}
+            phone={venue.phone}
+            latitude={venue.latitude}
+            longitude={venue.longitude}
+            eventId={event.id}
+            eventName={event.name}
+            isEventExpired={event.isExpired}
+          />
+          <BookingRequest venue={venue} event={event} />
+        </div>
       </div>
     </>
   );

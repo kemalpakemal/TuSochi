@@ -17,27 +17,28 @@ export function Wordmark({ large = false }: { large?: boolean }) {
       accessibilityLabel="TuSochi"
       style={{
         fontWeight: "800",
-        color: large ? "#fff" : c.text,
-        fontSize: large ? 66 : 34,
-        letterSpacing: large ? -3 : -1.5,
+        color: large ? "#FFFFFF" : c.text,
+        fontSize: large ? 58 : 30,
+        letterSpacing: large ? -2.5 : -1.2,
       }}
     >
-      Tu<Text style={{ color: "#FF3189" }}>Sochi</Text>
+      Tu<Text style={{ color: "#FF2E7E" }}>Sochi</Text>
     </Text>
   );
 }
+
 export function Welcome({ onAccept }: { onAccept: () => void }) {
   return (
     <ImageBackground
       source={eventPhoto()}
       resizeMode="cover"
-      style={{ flex: 1, backgroundColor: "#090911" }}
+      style={{ flex: 1, backgroundColor: "#07090F" }}
     >
       <LinearGradient
         colors={[
-          "rgba(5,3,14,0.65)",
-          "rgba(10,4,19,0.37)",
-          "rgba(5,3,12,0.96)",
+          "rgba(7,9,15,0.62)",
+          "rgba(7,9,15,0.42)",
+          "rgba(7,9,15,0.97)",
         ]}
         style={StyleSheet.absoluteFill}
       />
@@ -61,7 +62,7 @@ export function Welcome({ onAccept }: { onAccept: () => void }) {
             <Path
               d="M3 47h28l9-15 9 23 10-44 12 63 9-27h12c-13-15-6-28 4-25 5 1 7 6 8 8 4-9 11-11 16-6 7 7-1 16-15 28l-5-5h55"
               fill="none"
-              stroke="#FB147D"
+              stroke="#FF2E7E"
               strokeWidth={8}
               opacity={0.3}
               strokeLinecap="round"
@@ -70,24 +71,24 @@ export function Welcome({ onAccept }: { onAccept: () => void }) {
             <Path
               d="M3 47h28l9-15 9 23 10-44 12 63 9-27h12c-13-15-6-28 4-25 5 1 7 6 8 8 4-9 11-11 16-6 7 7-1 16-15 28l-5-5h55"
               fill="none"
-              stroke="#FF71B3"
+              stroke="#FF6AA3"
               strokeWidth={3}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </Svg>
           <Wordmark large />
-          <T size={19} style={{ color: "#fff" }}>
-            Найди свою вечеринку
+          <T size={18} style={{ color: "#F8FAFC" }}>
+            Ночная афиша и карта Сочи
           </T>
         </View>
         <View style={{ gap: 14 }}>
-          <T size={14} style={{ color: "#F5EDF2", textAlign: "center" }}>
-            Каталог для гостей от 18 лет
+          <T size={14} style={{ color: "#E2E8F0", textAlign: "center" }}>
+            Платформа предназначена для гостей от 18 лет
           </T>
           <Button label="Мне уже есть 18 лет" onPress={onAccept} />
-          <T size={12} style={{ color: "#C8C0CC", textAlign: "center" }}>
-            Демо-версия · все места и события вымышлены
+          <T size={12} style={{ color: "#94A3B8", textAlign: "center" }}>
+            Карта и афиша работают без обязательной регистрации
           </T>
         </View>
       </ScrollView>

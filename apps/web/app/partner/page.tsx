@@ -1,4 +1,9 @@
-import { StaffPanel } from "../../components/StaffPanel";
-export default function Partner() {
-  return <StaffPanel role="partner" />;
+import { BusinessPortal } from "../../components/BusinessPortal.tsx";
+
+export const metadata = {
+  title: "TuSochi Business — кабинет заведения",
+};
+
+export default function PartnerPage() {
+  return <BusinessPortal defaultTab="qr" />;
 }

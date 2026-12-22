@@ -70,7 +70,13 @@ export class Store {
     private file = resolve(process.cwd(), "../../work/demo-state.json"),
     databaseUrl = process.env.DATABASE_URL,
   ) {
-    if (databaseUrl) this.pool = new Pool({ connectionString: databaseUrl });
+    if (databaseUrl) {
+      try {
+        this.pool = new Pool({ connectionString: databaseUrl });
+      } catch {
+        console.warn("DB not connected — in-memory/file demo store active");
+      }
+    }
   }
   async transaction<T>(fn: (state: State) => T | Promise<T>): Promise<T> {
     const run = async () => {

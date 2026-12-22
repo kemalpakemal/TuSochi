@@ -1,14 +1,16 @@
-import Image from "next/image";
-import { useState } from "react";
-import { MAX_PHOTO_LENGTH } from "@tusochi/shared";
+"use client";
 
-// Перекодирование уменьшает файл и убирает метаданные камеры перед отправкой.
-async function preparePhoto(file: File) {
+import { useState } from "react";
+
+const MAX_DATA_URL_LENGTH = 200_000;
+
+async function preparePhoto(file: File): Promise<string> {
   if (
     !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
     file.size > 12 * 1024 * 1024
-  )
-    throw Error("Выберите JPG, PNG или WebP размером до 12 МБ.");
+  ) {
+    throw new Error("Выберите JPG, PNG или WebP размером до 12 МБ.");
+  }
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement("canvas");
@@ -17,18 +19,19 @@ async function preparePhoto(file: File) {
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       const ctx = canvas.getContext("2d");
-      if (!ctx) throw Error("Браузер не смог обработать фотографию.");
-      ctx.fillStyle = "white";
+      if (!ctx) throw new Error("Браузер не смог обработать изображение.");
+      ctx.fillStyle = "#07090F";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const photo = canvas.toDataURL("image/jpeg", 0.76);
-      if (photo.length <= MAX_PHOTO_LENGTH) return photo;
+      const photo = canvas.toDataURL("image/jpeg", 0.78);
+      if (photo.length <= MAX_DATA_URL_LENGTH) return photo;
     }
-    throw Error("Выберите фотографию меньшего размера.");
+    throw new Error("Выберите изображение меньшего размера.");
   } finally {
     bitmap.close();
   }
 }
+
 export function PhotoEditor({
   photos,
   limit,
@@ -43,61 +46,64 @@ export function PhotoEditor({
   onBusy: (busy: boolean) => void;
 }) {
   const [error, setError] = useState("");
-  const venue = limit === 1;
+  const single = limit === 1;
+
   return (
-    <fieldset className="photo-editor" disabled={busy}>
-      <legend>{venue ? "Фото заведения" : "Фотографии мероприятия"}</legend>
-      <p className="muted">
-        {venue
-          ? "Покажите фасад или интерьер площадки."
-          : "До четырёх снимков. Первый станет обложкой события."}
-      </p>
-      <div className="photo-strip">
+    <div className="stack">
+      <div className="row">
         {photos.map((p, i) => (
-          <div key={i}>
-            <Image
-              alt={venue ? "Фото заведения" : `Фото мероприятия ${i + 1}`}
+          <div key={i} className="stack" style={{ width: 150 }}>
+            <img
               src={p}
-              width={160}
-              height={100}
-              unoptimized
+              alt={`Превью ${i + 1}`}
+              referrerPolicy="no-referrer"
+              style={{
+                width: 150,
+                height: 94,
+                objectFit: "cover",
+                borderRadius: 10,
+                border: "1px solid var(--border)",
+              }}
             />
             <button
               type="button"
-              className="secondary"
-              onClick={() => onChange(photos.filter((_, n) => n !== i))}
+              className="button secondary button-compact"
+              disabled={busy}
+              onClick={() => onChange(photos.filter((_, idx) => idx !== i))}
             >
-              Убрать фото {i + 1}
+              Убрать
             </button>
           </div>
         ))}
       </div>
+
       <label>
-        {venue ? "Выбрать фото заведения" : "Выбрать фото мероприятия"}
+        {single ? "Загрузить обложку (JPG, PNG, WebP)" : "Добавить фото"}
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp"
-          multiple={!venue}
+          multiple={!single}
+          disabled={busy}
           onChange={async (e) => {
             const files = Array.from(e.currentTarget.files ?? []);
             e.currentTarget.value = "";
             if (!files.length) return;
             setError("");
-            const initial = venue ? [] : photos;
-            if (files.length + initial.length > limit) {
-              setError("Превышено допустимое число фотографий.");
+            const base = single ? [] : photos;
+            if (files.length + base.length > limit) {
+              setError(`Можно загрузить не более ${limit} изображений.`);
               return;
             }
             onBusy(true);
             try {
-              const next = [...initial];
-              for (const file of files) next.push(await preparePhoto(file));
+              const next = [...base];
+              for (const f of files) next.push(await preparePhoto(f));
               onChange(next);
             } catch (err) {
               setError(
                 err instanceof Error
                   ? err.message
-                  : "Не удалось прочитать изображение.",
+                  : "Не удалось обработать изображение.",
               );
             } finally {
               onBusy(false);
@@ -105,7 +111,12 @@ export function PhotoEditor({
           }}
         />
       </label>
-      {error && <p role="alert">{error}</p>}
-    </fieldset>
+
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

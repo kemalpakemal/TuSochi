@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
-    "@tusochi/shared": "workspace:*",
-    "@tusochi/tokens": "workspace:*",
+    "@tusochi/shared": "*",
+    "@tusochi/tokens": "*",
     "expo": "55.0.32",
     "expo-crypto": "~55.0.19",
     "expo-dev-client": "~55.0.41",

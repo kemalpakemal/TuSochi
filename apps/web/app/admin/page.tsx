@@ -1,4 +1,9 @@
-import { StaffPanel } from "../../components/StaffPanel";
-export default function Admin() {
-  return <StaffPanel role="admin" />;
+import { AdminPortal } from "../../components/AdminPortal.tsx";
+
+export const metadata = {
+  title: "Панель администратора · TuSochi",
+};
+
+export default function AdminPage() {
+  return <AdminPortal />;
 }

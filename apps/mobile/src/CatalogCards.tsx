@@ -2,26 +2,31 @@ import { Image, Pressable, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { geometry } from "@tusochi/tokens";
 import {
-  dateLabel,
+  formatDateRu,
+  formatTimeRu,
+  hoursSummary,
   moscowDate,
-  timeLabel,
-  isOpenNow,
-  hoursLabel,
-  type Venue,
-  type Event,
-} from "@tusochi/shared";
+  type MobileEvent,
+  type MobileVenue,
+} from "./sochi";
 import { T, Icon, IconButton, useTheme, layout } from "./ui";
 import { eventPhoto } from "./photos";
+
+function resolveImageSource(photo?: string, fallbackIndex = 0) {
+  if (photo && photo.startsWith("http")) {
+    return { uri: photo };
+  }
+  return eventPhoto(fallbackIndex);
+}
 
 export function VenueCard({
   item,
   onOpen,
 }: {
-  item: Venue;
+  item: MobileVenue;
   onOpen: () => void;
 }) {
   const c = useTheme();
-  const open = isOpenNow(item.hours);
   return (
     <Pressable
       accessibilityRole="button"
@@ -30,35 +35,36 @@ export function VenueCard({
       style={[
         layout.row,
         {
-          padding: 9,
+          padding: 10,
           backgroundColor: c.surface,
           borderWidth: 1,
           borderColor: c.border,
-          borderRadius: 14,
+          borderRadius: 16,
         },
       ]}
     >
       <Image
-        source={item.photos?.[0] ? { uri: item.photos[0] } : eventPhoto(5)}
+        source={resolveImageSource(item.coverPhoto, 5)}
         accessible={false}
-        style={{ width: 68, height: 68, borderRadius: 9 }}
+        style={{ width: 68, height: 68, borderRadius: 10 }}
       />
       <View style={{ flex: 1, gap: 3 }}>
         <T size={17} weight="700">
-          {item.name.replace("Демо · ", "")}
+          {item.name}
         </T>
         <T muted size={12}>
-          {item.kind} · {item.district}
+          {item.kind} · {item.district} · {item.distanceKm} км
         </T>
-        <T size={12} style={{ color: open ? c.success : c.muted }}>
-          {open ? "Открыто сейчас" : "Сейчас закрыто"}
-          {item.hours[0] ? ` · ${hoursLabel(item.hours[0])}` : ""}
+        <T size={12} style={{ color: item.openNow ? c.success : c.warning }}>
+          {item.openNow ? "Открыто сейчас" : "Закрыто сейчас"} ·{" "}
+          {hoursSummary(item.hours)}
         </T>
       </View>
       <Icon name="right" size={16} color={c.muted} />
     </Pressable>
   );
 }
+
 export function EventCard({
   item,
   venue,
@@ -67,8 +73,8 @@ export function EventCard({
   onFavorite,
   compact = false,
 }: {
-  item: Event;
-  venue?: Venue;
+  item: MobileEvent;
+  venue?: MobileVenue;
   saved: boolean;
   onOpen: () => void;
   onFavorite: () => void;
@@ -78,13 +84,14 @@ export function EventCard({
   const day =
     moscowDate(new Date(item.startsAt)) === moscowDate()
       ? "Сегодня"
-      : dateLabel(item.startsAt);
+      : formatDateRu(item.startsAt);
+
   return (
     <View
       style={{
         borderRadius: geometry.cardRadius,
         overflow: "hidden",
-        backgroundColor: "#100D17",
+        backgroundColor: "#0B0E17",
         borderWidth: 1,
         borderColor: c.border,
       }}
@@ -93,21 +100,17 @@ export function EventCard({
         accessibilityRole="button"
         accessibilityLabel={`Открыть ${item.name}`}
         onPress={onOpen}
-        style={{ minHeight: compact ? 144 : 200, justifyContent: "flex-end" }}
+        style={{ minHeight: compact ? 148 : 204, justifyContent: "flex-end" }}
       >
         <Image
           accessible={false}
-          source={
-            item.photos?.[0]
-              ? { uri: item.photos[0] }
-              : eventPhoto(item.artwork)
-          }
+          source={resolveImageSource(item.coverPhoto, item.numericId)}
           resizeMode="cover"
           style={{ position: "absolute", width: "100%", height: "100%" }}
         />
         <LinearGradient
-          colors={["rgba(3,3,8,0.04)", "rgba(3,3,8,0.05)", "rgba(3,3,8,0.96)"]}
-          locations={[0, 0.35, 1]}
+          colors={["rgba(7,9,15,0.05)", "rgba(7,9,15,0.2)", "rgba(7,9,15,0.95)"]}
+          locations={[0, 0.38, 1]}
           style={StyleSheet.absoluteFill}
         />
         <View
@@ -124,19 +127,19 @@ export function EventCard({
             gap: 5,
           }}
         >
-          <Icon name="calendar" size={13} color="#fff" />
-          <T size={12} weight="700" style={{ color: "#fff" }}>
-            {day}, {timeLabel(item.startsAt)}
+          <Icon name="calendar" size={13} color="#FFFFFF" />
+          <T size={12} weight="700" style={{ color: "#FFFFFF" }}>
+            {day}, {formatTimeRu(item.startsAt)}
           </T>
         </View>
-        <View style={{ padding: 14, gap: 2 }}>
-          <T size={compact ? 20 : 23} weight="700" style={{ color: "#fff" }}>
-            {item.name.replace("Демо · ", "")}
+        <View style={{ padding: 14, gap: 3 }}>
+          <T size={compact ? 19 : 22} weight="700" style={{ color: "#FFFFFF" }}>
+            {item.name}
           </T>
           <View style={layout.row}>
-            <Icon name="pin" size={13} color="#FF539A" />
-            <T size={13} style={{ color: "#EEE6ED" }}>
-              {[venue?.name.replace("Демо · ", ""), venue?.district]
+            <Icon name="pin" size={13} color="#FF6AA3" />
+            <T size={13} style={{ color: "#E2E8F0" }}>
+              {[venue?.name || item.venueName, venue?.district || item.venueDistrict]
                 .filter(Boolean)
                 .join(" · ")}
             </T>

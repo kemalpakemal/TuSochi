@@ -1,173 +1,267 @@
 "use client";
-import { useRef, useState } from "react";
+
+import { useEffect, useRef, useState } from "react";
+import { CalendarCheck, CheckCircle2, RefreshCw } from "lucide-react";
+import { authFetch } from "../lib/firebase.ts";
 import {
-  DEMO_NAME,
-  DEMO_PHONE,
-  localDateTime,
-  moscowDate,
-  timeLabel,
-  statusLabels,
-  type Venue,
-  type Event,
-  type Booking,
-} from "@tusochi/shared";
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+  formatRuDate,
+  formatRuTime,
+  localMoscowToUtc,
+  moscowDateString,
+} from "../lib/sochi-time.ts";
+import { useAppAuth } from "./AuthProvider.tsx";
+
+type BookingItem = {
+  id: number;
+  venueId: number;
+  eventId: number | null;
+  visitAt: string;
+  alternativeAt: string | null;
+  guests: number;
+  status: string;
+  history: { status: string; at: string; actor: string; reason: string }[];
+};
+
+const BOOKING_STATUS_LABELS: Record<string, string> = {
+  pending: "Ожидает ответа заведения",
+  confirmed: "Подтверждена заведением",
+  alternative_proposed: "Предложено другое время",
+  declined: "Отклонена",
+  cancelled_by_guest: "Отменена вами",
+  cancelled_by_venue: "Отменена заведением",
+  completed: "Посещение состоялось",
+  no_show: "Неявка",
+};
+
 export function BookingRequest({
   venue,
   event,
 }: {
-  venue: Venue;
-  event?: Event;
+  venue: {
+    id: number;
+    name: string;
+    rules: string;
+    acceptsBookings: boolean;
+    maxGuests: number;
+  };
+  event?: { id: number; name: string; startsAt: string };
 }) {
-  const [opened, setOpened] = useState(false),
-    [date, setDate] = useState(
-      moscowDate(
-        event && Date.parse(event.startsAt) > Date.now()
-          ? new Date(event.startsAt)
-          : new Date(Date.now() + 86400000),
-      ),
-    ),
-    [time, setTime] = useState(
+  const { user, openSignInModal } = useAppAuth();
+  const [opened, setOpened] = useState(false);
+  const [date, setDate] = useState(() =>
+    moscowDateString(
       event && Date.parse(event.startsAt) > Date.now()
-        ? timeLabel(event.startsAt)
-        : "20:00",
+        ? new Date(event.startsAt)
+        : new Date(Date.now() + 86400000),
     ),
-    [guests, setGuests] = useState(2),
-    [age, setAge] = useState(false),
-    [rules, setRules] = useState(false),
-    [privacy, setPrivacy] = useState(false),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [booking, setBooking] = useState<Booking>(),
-    [token, setToken] = useState("");
-  const key = useRef("");
-  async function call(
-    path: string,
-    method = "GET",
-    body?: unknown,
-    session?: string,
-  ) {
-    const r = await fetch(`${API}${path}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        ...(session ? { Authorization: `Bearer ${session}` } : {}),
-        ...(path === "/bookings" ? { "Idempotency-Key": key.current } : {}),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(10000),
-    });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.message);
-    return data;
+  );
+  const [time, setTime] = useState(() =>
+    event && Date.parse(event.startsAt) > Date.now()
+      ? formatRuTime(event.startsAt)
+      : "20:00",
+  );
+  const [guests, setGuests] = useState(2);
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [comment, setComment] = useState("");
+  const [ageOk, setAgeOk] = useState(false);
+  const [rulesOk, setRulesOk] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [booking, setBooking] = useState<BookingItem | null>(null);
+  const idemKey = useRef("");
+
+  useEffect(() => {
+    if (user?.displayName && !guestName) {
+      setGuestName(user.displayName);
+    }
+  }, [user, guestName]);
+
+  function ensureIdempotencyKey() {
+    if (!idemKey.current) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      idemKey.current = Array.from(bytes, (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+    }
   }
+
   async function submit() {
-    setBusy(true);
     setError("");
+    if (!user) {
+      openSignInModal();
+      return;
+    }
+    setBusy(true);
     try {
-      let session = token || sessionStorage.getItem("web-guest");
-      if (!session) {
-        session = (await call("/auth/guest", "POST")).token;
-        sessionStorage.setItem("web-guest", session!);
-      }
-      setToken(session!);
-      setBooking(
-        await call(
-          "/bookings",
-          "POST",
-          {
-            venueId: venue.id,
-            eventId: event?.id,
-            visitAt: localDateTime(date, time),
-            guests,
-            name: DEMO_NAME,
-            phone: DEMO_PHONE,
-            ageConfirmed: true,
-            rulesAccepted: true,
-            privacyAccepted: true,
-            comment: "",
-          },
-          session!,
-        ),
-      );
+      ensureIdempotencyKey();
+      const visitAt = localMoscowToUtc(date, time).toISOString();
+      const res = await authFetch("/api/bookings", {
+        method: "POST",
+        headers: { "Idempotency-Key": idemKey.current },
+        body: JSON.stringify({
+          venueId: venue.id,
+          eventId: event?.id,
+          visitAt,
+          guests,
+          guestName: guestName.trim(),
+          guestPhone: guestPhone.trim(),
+          comment: comment.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || "Ошибка отправки заявки");
+      setBooking(json as BookingItem);
+      idemKey.current = "";
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof Error ? e.message : "Не удалось создать бронь");
     } finally {
       setBusy(false);
     }
   }
-  async function update(action?: string) {
+
+  async function refreshStatus() {
     if (!booking) return;
     setBusy(true);
     setError("");
     try {
-      if (action)
-        setBooking(
-          await call(`/me/bookings/${booking.id}/${action}`, "POST", {}, token),
-        );
-      else {
-        const list: Booking[] = await call(
-          "/me/bookings",
-          "GET",
-          undefined,
-          token,
-        );
-        setBooking(list.find((b) => b.id === booking.id));
-      }
+      const res = await authFetch("/api/me");
+      const cab = await res.json();
+      if (!res.ok) throw new Error(cab.message || "Ошибка обновления");
+      const found = (cab.bookings as BookingItem[]).find(
+        (b) => b.id === booking.id,
+      );
+      if (found) setBooking(found);
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof Error ? e.message : "Ошибка обновления");
     } finally {
       setBusy(false);
     }
   }
+
+  async function performAction(
+    action: "cancel_guest" | "accept_alternative",
+  ) {
+    if (!booking) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await authFetch(
+        `/api/me/bookings/${booking.id}/${action}`,
+        {
+          method: "POST",
+          body: JSON.stringify({}),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || "Не удалось обновить бронь");
+      setBooking(json as BookingItem);
+      setConfirmCancel(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Ошибка смены статуса");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="card stack">
-      <h3>Столик на вечер</h3>
-      <p className="muted">{venue.rules}</p>
+      <div className="row spread">
+        <h3>Бронирование столика</h3>
+        <CalendarCheck size={18} className="accent" />
+      </div>
+      {venue.rules && <p className="muted">{venue.rules}</p>}
+
       {!venue.acceptsBookings ? (
-        <p>Заявки временно не принимаются</p>
+        <p className="muted">Заведение сейчас не принимает онлайн-брони.</p>
       ) : booking ? (
-        <>
-          <strong className="success">{statusLabels[booking.status]}</strong>
-          <p>Ответ сотрудника появится здесь после обновления.</p>
-          <button disabled={busy} onClick={() => void update()}>
-            Обновить статус
-          </button>
+        <div className="stack">
+          <div className="notice row">
+            <CheckCircle2 size={16} />
+            <strong>
+              {BOOKING_STATUS_LABELS[booking.status] ?? booking.status}
+            </strong>
+          </div>
+          <div className="meta-line tabular">
+            <span>
+              {formatRuDate(booking.visitAt)} · {formatRuTime(booking.visitAt)}{" "}
+              (МСК)
+            </span>
+            <span>·</span>
+            <span>Гостей: {booking.guests}</span>
+          </div>
+
           {booking.alternativeAt && (
-            <p>
-              Предложено: {moscowDate(new Date(booking.alternativeAt))}{" "}
-              {timeLabel(booking.alternativeAt)}
-            </p>
+            <div className="notice">
+              Предложено новое время: {formatRuDate(booking.alternativeAt)} в{" "}
+              {formatRuTime(booking.alternativeAt)} (МСК)
+            </div>
           )}
-          {booking.status === "alternative_proposed" && (
+
+          <div className="row">
             <button
+              type="button"
+              className="button secondary button-compact"
               disabled={busy}
-              onClick={() => void update("accept_alternative")}
+              onClick={() => void refreshStatus()}
             >
-              Согласиться на новое время
+              <RefreshCw size={15} />
+              <span>Обновить статус</span>
             </button>
-          )}
+
+            {booking.status === "alternative_proposed" && (
+              <button
+                type="button"
+                className="button button-compact"
+                disabled={busy}
+                onClick={() => void performAction("accept_alternative")}
+              >
+                Принять новое время
+              </button>
+            )}
+          </div>
+
           {["pending", "confirmed", "alternative_proposed"].includes(
             booking.status,
-          ) && (
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm("Отменить заявку?"))
-                  void update("cancel_guest");
-              }}
-            >
-              Отменить заявку
-            </button>
-          )}
-        </>
+          ) &&
+            (!confirmCancel ? (
+              <div>
+                <button
+                  type="button"
+                  className="button secondary button-compact"
+                  disabled={busy}
+                  onClick={() => setConfirmCancel(true)}
+                >
+                  Отменить заявку
+                </button>
+              </div>
+            ) : (
+              <div className="row">
+                <button
+                  type="button"
+                  className="button danger button-compact"
+                  disabled={busy}
+                  onClick={() => void performAction("cancel_guest")}
+                >
+                  Подтвердить отмену
+                </button>
+                <button
+                  type="button"
+                  className="button secondary button-compact"
+                  onClick={() => setConfirmCancel(false)}
+                >
+                  Оставить бронь
+                </button>
+              </div>
+            ))}
+        </div>
       ) : !opened ? (
         <button
+          type="button"
+          className="button"
           onClick={() => {
-            key.current = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-              byte.toString(16).padStart(2, "0"),
-            ).join("");
+            ensureIdempotencyKey();
             setOpened(true);
           }}
         >
@@ -181,26 +275,65 @@ export function BookingRequest({
             void submit();
           }}
         >
+          {!user && (
+            <div className="notice stack">
+              <span>Для отправки заявки войдите в аккаунт TuSochi.</span>
+              <button
+                type="button"
+                className="button button-compact"
+                onClick={openSignInModal}
+              >
+                Войти в аккаунт
+              </button>
+            </div>
+          )}
+
+          <div className="grid-2">
+            <label>
+              Дата визита
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </label>
+            <label>
+              Время (МСК)
+              <input
+                type="time"
+                required
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="grid-2">
+            <label>
+              Имя гостя
+              <input
+                required
+                minLength={2}
+                placeholder="Как к вам обращаться"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+              />
+            </label>
+            <label>
+              Телефон
+              <input
+                required
+                minLength={6}
+                placeholder="+7 (999) 000-00-00"
+                value={guestPhone}
+                onChange={(e) => setGuestPhone(e.target.value)}
+              />
+            </label>
+          </div>
+
           <label>
-            Дата
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </label>
-          <label>
-            Время (МСК)
-            <input
-              type="time"
-              required
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-            />
-          </label>
-          <label>
-            Гостей
+            Количество гостей (до {venue.maxGuests})
             <input
               type="number"
               min={1}
@@ -210,45 +343,59 @@ export function BookingRequest({
               onChange={(e) => setGuests(Number(e.target.value))}
             />
           </label>
-          <p className="muted">
-            Тестовые данные: {DEMO_NAME}, {DEMO_PHONE}.
-          </p>
-          <p className="muted">
-            Демо-политика: вымышленные контакты передаются заведению для ответа.
-            Реальные данные в этой сборке не используются.
-          </p>
+
+          <label>
+            Пожелания к столику
+            <input
+              placeholder="Терраса, ближе к сцене, день рождения…"
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
+          </label>
+
           <label className="check">
             <input
               type="checkbox"
-              checked={age}
-              onChange={(e) => setAge(e.target.checked)}
+              checked={ageOk}
+              onChange={(e) => setAgeOk(e.target.checked)}
             />
-            Мне уже есть 18 лет
+            <span>Подтверждаю, что мне исполнилось 18 лет</span>
           </label>
+
           <label className="check">
             <input
               type="checkbox"
-              checked={rules}
-              onChange={(e) => setRules(e.target.checked)}
+              checked={rulesOk}
+              onChange={(e) => setRulesOk(e.target.checked)}
             />
-            Принимаю правила бронирования
+            <span>Принимаю правила посещения и бронирования заведения</span>
           </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={privacy}
-              onChange={(e) => setPrivacy(e.target.checked)}
-            />
-            Принимаю демо-политику
-          </label>
-          <button disabled={busy || !age || !rules || !privacy}>
-            {busy ? "Отправляем…" : "Отправить заявку"}
-          </button>
-          <small className="muted">
-            Подтверждение — только после ответа сотрудника.
-          </small>
+
+          {(!ageOk || !rulesOk) && (
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              Отметьте оба подтверждения выше, чтобы отправить заявку.
+            </p>
+          )}
+
+          <div className="row">
+            <button
+              type="submit"
+              className="button"
+              disabled={busy || !ageOk || !rulesOk}
+            >
+              {busy ? "Отправляем заявку…" : "Отправить заявку"}
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => setOpened(false)}
+            >
+              Свернуть
+            </button>
+          </div>
         </form>
       )}
+
       {error && (
         <p role="alert" className="error">
           {error}

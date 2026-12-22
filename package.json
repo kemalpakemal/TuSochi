@@ -2,20 +2,19 @@
   "name": "tusochi",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=22.14"
   },
   "scripts": {
-    "demo": "concurrently -n API,WEB,APP -c cyan,magenta,green \"pnpm --filter api dev\" \"pnpm --filter web dev\" \"pnpm --filter mobile web\"",
-    "dev": "concurrently -n API,WEB,MOBILE -c cyan,magenta,green \"pnpm --filter api dev\" \"pnpm --filter web dev\" \"pnpm --filter mobile start\"",
-    "typecheck": "pnpm -r typecheck",
+    "dev": "npm run dev --workspace=apps/web",
+    "start": "npm run start --workspace=apps/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint apps packages --max-warnings 0",
     "test": "vitest run",
-    "db:migrate": "pnpm --filter api db:migrate",
-    "db:seed": "pnpm --filter api db:seed",
+    "db:migrate": "npm run db:migrate --workspace=apps/api",
+    "db:seed": "npm run db:seed --workspace=apps/api",
     "test:e2e": "playwright test",
-    "build": "pnpm --filter api build && pnpm --filter web build",
+    "build": "npm run build --workspace=apps/api && npm run build --workspace=apps/web",
     "format": "prettier --write apps packages tests *.json *.ts *.mjs"
   },
   "devDependencies": {
@@ -28,5 +27,22 @@
     "@playwright/test": "^1.58.2",
     "@types/node": "^22.19.0",
     "prettier": "^3.6.2"
+  },
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "packages/*"
+  ],
+  "dependencies": {
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
+    "dotenv": "^18.0.10",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.4",
+    "firebase": "^13.5.0",
+    "firebase-admin": "^14.6.0",
+    "lucide-react": "^1.91.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
   }
 }

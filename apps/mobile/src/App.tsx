@@ -18,25 +18,30 @@ import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { themes, geometry, type IconName } from "@tusochi/tokens";
 import {
-  categories,
-  districts,
-  visibleEvents,
-  isOpenNow,
-  hoursLabel,
-  dateLabel,
-  timeLabel,
+  api,
+  ApiError,
+  loadMobileCatalogCache,
+  loadMobileQrCache,
+  mobileSession,
+} from "./api";
+import {
+  BOOKING_STATUS_LABELS,
+  buildYandexNavigatorUrl,
+  buildYandexWebRouteUrl,
+  filterMobileEvents,
+  formatDateRu,
+  formatTimeRu,
+  hoursSummary,
+  isVenueOpenNow,
   moscowDate,
-  statusLabels,
-  catalogSchema,
-  bookingListSchema,
-  type Catalog,
-  type Venue,
-  type Event,
-  type Booking,
-  type Filters,
-  type BookingAction,
-} from "@tusochi/shared";
-import { api, ApiError } from "./api";
+  SOCHI_DISTRICTS,
+  type MobileBooking,
+  type MobileBusiness,
+  type MobileCatalog,
+  type MobileEvent,
+  type MobileQrPass,
+  type MobileVenue,
+} from "./sochi";
 import {
   ThemeContext,
   T,
@@ -58,19 +63,23 @@ import { DemoMap } from "./MapView";
 import { BookingForm } from "./BookingForm";
 import { Welcome, Wordmark } from "./Welcome";
 import { Profile } from "./Profile";
+import { QrMatrix } from "./QrMatrix";
 import appConfig from "../app.json";
+
 type Tab = "home" | "events" | "map" | "bookings" | "favorites" | "profile";
 type Screen =
   | { kind: "route" | "confirmation"; id: string }
   | { kind: "venue"; id: string }
   | { kind: "event"; id: string }
   | { kind: "form"; venueId: string; eventId?: string };
+
 const tabs: { id: Tab; label: string; icon: IconName }[] = [
   { id: "home", label: "Карта", icon: "map" },
   { id: "events", label: "Афиша", icon: "calendar" },
   { id: "favorites", label: "Избранное", icon: "heart" },
   { id: "profile", label: "Профиль", icon: "user" },
 ];
+
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -78,134 +87,175 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+
 function TuSochi() {
   const system = useColorScheme();
-  const [theme, setTheme] = useState<"system" | "dark" | "light">("dark"),
-    [age, setAge] = useState<boolean | null>(null);
-  const dark = theme === "system" ? system !== "light" : theme === "dark",
-    c = dark ? themes.dark : themes.light;
-  const [tab, setTab] = useState<Tab>("home"),
-    [stack, setStack] = useState<Screen[]>([]),
-    [catalog, setCatalog] = useState<Catalog | null>(null),
-    [loading, setLoading] = useState(true),
-    [offline, setOffline] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
-  const [filters, setFilters] = useState<Filters>({
-      mode: "tonight",
-      date: moscowDate(),
-    }),
-    [pageSize, setPageSize] = useState(6),
-    [selected, setSelected] = useState<string>(),
-    [bookings, setBookings] = useState<Booking[]>([]),
-    [bookingLoading, setBookingLoading] = useState(false),
-    [bookingError, setBookingError] = useState(""),
-    [expanded, setExpanded] = useState<string>(),
-    [cancelConfirm, setCancelConfirm] = useState<string>(),
-    [actionBusy, setActionBusy] = useState(false),
-    [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [theme, setTheme] = useState<"system" | "dark" | "light">("dark");
+  const [age, setAge] = useState<boolean | null>(null);
+  const dark = theme === "system" ? system !== "light" : theme === "dark";
+  const c = dark ? themes.dark : themes.light;
+
+  const [tab, setTab] = useState<Tab>("home");
+  const [stack, setStack] = useState<Screen[]>([]);
+  const [catalog, setCatalog] = useState<MobileCatalog | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState("");
+  const [userPhone, setUserPhone] = useState("");
+  const [qrPasses, setQrPasses] = useState<MobileQrPass[]>([]);
+  const [activeDetailQr, setActiveDetailQr] = useState<MobileQrPass | null>(
+    null,
+  );
+  const [business, setBusiness] = useState<MobileBusiness | null>(null);
+
+  const [userCoords, setUserCoords] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+
+  const [filterMode, setFilterMode] = useState<
+    "now" | "tonight" | "date" | "all"
+  >("tonight");
+  const [filterDate, setFilterDate] = useState(() => moscowDate());
+  const [filterCategory, setFilterCategory] = useState<string | undefined>();
+  const [filterDistrict, setFilterDistrict] = useState<string | undefined>();
+  const [filterQ, setFilterQ] = useState("");
+  const [pageSize, setPageSize] = useState(6);
+  const [selected, setSelected] = useState<string>();
+
+  const [bookings, setBookings] = useState<MobileBooking[]>([]);
+  const [bookingLoading, setBookingLoading] = useState(false);
+  const [bookingError, setBookingError] = useState("");
+  const [expanded, setExpanded] = useState<number>();
+  const [cancelConfirm, setCancelConfirm] = useState<number>();
+  const [actionBusy, setActionBusy] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+
   const [favorites, setFavorites] = useState<string[]>([]);
   const [homeMode, setHomeMode] = useState<"now" | "tonight" | "date">(
     "tonight",
   );
   const [homeDate, setHomeDate] = useState(() => moscowDate());
   const [now, setNow] = useState(() => new Date());
-  const [showDistrict, setShowDistrict] = useState(false),
-    [showFilters, setShowFilters] = useState(false);
+  const [showDistrict, setShowDistrict] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+
   const activeTab =
     tab === "map" ? "home" : tab === "bookings" ? "profile" : tab;
+
   function chooseTheme(value: "system" | "dark" | "light") {
     setTheme(value);
     void AsyncStorage.setItem("theme", value);
   }
+
   const screen = stack[stack.length - 1];
   const canChooseDistrict =
     age && !screen && (tab === "home" || tab === "events" || tab === "map");
-  useEffect(() => {
-    if (!catalog || !canChooseDistrict) return;
-    // Расписание задано в минутах, события также могут начинаться и заканчиваться между ними.
-    const time = now.getTime();
-    let next = time - (time % 60000) + 60000;
-    for (const event of catalog.events) {
-      for (const boundary of [
-        Date.parse(event.startsAt),
-        Date.parse(event.endsAt),
-      ]) {
-        if (time < boundary && boundary < next) next = boundary;
-      }
-    }
-    const timer = setTimeout(
-      () => setNow(new Date()),
-      Math.max(0, next - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [now, catalog, canChooseDistrict]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.catalog();
+      const data = await api.catalog(userCoords);
       setCatalog(data);
       setOffline(false);
-      await AsyncStorage.setItem("catalog", JSON.stringify(data));
     } catch (e) {
       setError((e as Error).message);
       setOffline(e instanceof ApiError && e.status === 0);
     } finally {
       setLoading(false);
     }
-  }, []);
-  const refreshBookings = useCallback(async () => {
+  }, [userCoords]);
+
+  const refreshAccount = useCallback(async () => {
+    if (!signedInEmail) {
+      setBookings([]);
+      setBusiness(null);
+      const cachedQr = await loadMobileQrCache();
+      setQrPasses(cachedQr);
+      return;
+    }
     setBookingLoading(true);
     setBookingError("");
     try {
-      const data = await api.bookings();
-      setBookings(data);
-      await AsyncStorage.setItem("bookings", JSON.stringify(data));
+      const cab = await api.cabinet();
+      setDisplayName(cab.user.displayName);
+      setUserPhone(cab.user.phone || "");
+      setBookings(cab.bookings);
+      setQrPasses(cab.qrPasses.filter((q) => q.status === "active"));
+      const favKeys = cab.favorites.items.map(
+        (i) => `${i.entityType}:${i.entityId}`,
+      );
+      setFavorites(favKeys);
+      await AsyncStorage.setItem("favorites-v2", JSON.stringify(favKeys));
+
+      if (cab.employee) {
+        const biz = await api.businessDashboard().catch(() => null);
+        setBusiness(biz);
+      } else {
+        setBusiness(null);
+      }
     } catch (e) {
       setBookingError((e as Error).message);
+      const cachedQr = await loadMobileQrCache();
+      setQrPasses(cachedQr);
     } finally {
       setBookingLoading(false);
     }
+  }, [signedInEmail]);
+
+  useEffect(() => {
+    const unsub = mobileSession.subscribe((u) => {
+      setSignedInEmail(u?.email ?? null);
+    });
+    return () => unsub();
   }, []);
+
   useEffect(() => {
     void (async () => {
       try {
-        const values = await AsyncStorage.multiGet([
-          "age",
-          "theme",
-          "catalog",
-          "bookings",
-          "favorites",
-        ]);
-        setAge(values[0][1] === "true");
-        if (["system", "dark", "light"].includes(values[1][1] || ""))
-          setTheme(values[1][1] as typeof theme);
-        if (values[2][1])
-          setCatalog(catalogSchema.parse(JSON.parse(values[2][1])));
-        if (values[3][1])
-          setBookings(bookingListSchema.parse(JSON.parse(values[3][1])));
-        if (values[4][1]) setFavorites(JSON.parse(values[4][1]));
+        const [ageRaw, themeRaw, favRaw, cachedCat, cachedQr] =
+          await Promise.all([
+            AsyncStorage.getItem("age"),
+            AsyncStorage.getItem("theme"),
+            AsyncStorage.getItem("favorites-v2"),
+            loadMobileCatalogCache(),
+            loadMobileQrCache(),
+          ]);
+        setAge(ageRaw === "true");
+        if (themeRaw && ["system", "dark", "light"].includes(themeRaw)) {
+          setTheme(themeRaw as typeof theme);
+        }
+        if (cachedCat) setCatalog(cachedCat);
+        if (cachedQr.length) setQrPasses(cachedQr);
+        if (favRaw) setFavorites(JSON.parse(favRaw));
       } catch {
         setAge(false);
       }
       void refresh();
     })();
   }, [refresh]);
+
   useEffect(() => {
-    if (tab === "bookings" && age) void refreshBookings();
-  }, [tab, age, refreshBookings]);
+    if (age) void refreshAccount();
+  }, [age, signedInEmail, refreshAccount]);
+
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         setNow(new Date());
         void refresh();
-        if (tab === "bookings" && age) void refreshBookings();
+        if (age && signedInEmail) void refreshAccount();
       }
     });
     return () => sub.remove();
-  }, [tab, age, refresh, refreshBookings]);
+  }, [age, signedInEmail, refresh, refreshAccount]);
+
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (stack.length) {
@@ -220,10 +270,13 @@ function TuSochi() {
     });
     return () => sub.remove();
   }, [stack.length, tab]);
+
   function navigate(next: Screen) {
     setStack((s) => [...s, next]);
+    setActiveDetailQr(null);
     setNotice("");
   }
+
   function selectTab(next: Tab) {
     setTab(next);
     setStack([]);
@@ -231,110 +284,207 @@ function TuSochi() {
     setShowDistrict(next === "map");
     setNow(new Date());
   }
-  function filter(patch: Partial<Filters>) {
-    if ("district" in patch) setSelected(undefined);
-    setFilters((f) => ({ ...f, ...patch }));
-    setPageSize(6);
-  }
-  async function favorite(id: string) {
-    const next = favorites.includes(id)
-      ? favorites.filter((v) => v !== id)
-      : [...favorites, id];
+
+  async function toggleFavorite(kind: "venue" | "event", numericId: number) {
+    const key = `${kind}:${numericId}`;
+    const next = favorites.includes(key)
+      ? favorites.filter((v) => v !== key)
+      : [...favorites, key];
     setFavorites(next);
-    await AsyncStorage.setItem("favorites", JSON.stringify(next));
-  }
-  async function action(id: string, a: BookingAction) {
-    if (actionBusy) return;
-    setActionBusy(true);
-    setBookingError("");
-    try {
-      await api.action(id, a);
-      setCancelConfirm(undefined);
-      await refreshBookings();
-    } catch (e) {
-      setBookingError((e as Error).message);
-    } finally {
-      setActionBusy(false);
+    await AsyncStorage.setItem("favorites-v2", JSON.stringify(next));
+    if (signedInEmail) {
+      await api.toggleFavorite(kind, numericId).catch(() => {});
     }
   }
-  async function removeData() {
+
+  async function handleIssueQr(venue: MobileVenue, event?: MobileEvent) {
+    if (!signedInEmail) {
+      selectTab("profile");
+      setNotice("Войдите в аккаунт в Профиле, чтобы получить QR-код «Я иду».");
+      return;
+    }
     setActionBusy(true);
     try {
-      await api.remove();
-      await AsyncStorage.multiRemove(["bookings", "favorites", "age"]);
-      setBookings([]);
-      setFavorites([]);
-      setAge(false);
-      setDeleteConfirm(false);
-      setNotice("Демо-заявки удалены");
+      const pass = await api.issueQrPass(
+        venue.numericId,
+        event?.numericId,
+        {
+          venueName: venue.name,
+          venueSlug: venue.slug,
+          eventName: event?.name ?? null,
+        },
+      );
+      setActiveDetailQr(pass);
+      setQrPasses((prev) => [pass, ...prev.filter((p) => p.id !== pass.id)]);
     } catch (e) {
       setNotice((e as Error).message);
     } finally {
       setActionBusy(false);
     }
   }
-  const openURL = (url: string) =>
-    void Linking.openURL(url).catch(() =>
-      setNotice("Не удалось открыть приложение для этого действия"),
+
+  async function bookingAction(
+    id: number,
+    a: "cancel_guest" | "accept_alternative",
+  ) {
+    if (actionBusy) return;
+    setActionBusy(true);
+    setBookingError("");
+    try {
+      await api.bookingAction(id, a);
+      setCancelConfirm(undefined);
+      await refreshAccount();
+    } catch (e) {
+      setBookingError((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function removeData() {
+    setActionBusy(true);
+    try {
+      await api.deleteAccount();
+      setBookings([]);
+      setFavorites([]);
+      setQrPasses([]);
+      setDeleteConfirm(false);
+      setNotice("Аккаунт и локальные данные удалены.");
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  const openURL = (url: string, fallbackUrl?: string) => {
+    void Linking.openURL(url).catch(() => {
+      if (fallbackUrl) {
+        void Linking.openURL(fallbackUrl).catch(() =>
+          setNotice("Не удалось открыть приложение для этого действия"),
+        );
+      } else {
+        setNotice("Не удалось открыть приложение для этого действия");
+      }
+    });
+  };
+
+  function requestGeo() {
+    const geo = (
+      globalThis as unknown as {
+        navigator?: {
+          geolocation?: {
+            getCurrentPosition: (
+              ok: (pos: {
+                coords: { latitude: number; longitude: number };
+              }) => void,
+              err: () => void,
+            ) => void;
+          };
+        };
+      }
+    ).navigator?.geolocation;
+
+    if (!geo) {
+      setShowDistrict(true);
+      setNotice("Геолокация недоступна — выберите район Сочи вручную.");
+      return;
+    }
+    geo.getCurrentPosition(
+      (pos) => {
+        setUserCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        });
+        setNotice("Расстояния обновлены по вашей текущей геопозиции.");
+      },
+      () => {
+        setShowDistrict(true);
+        setNotice("Разрешите доступ к геопозиции или выберите район Сочи.");
+      },
     );
+  }
+
   const venue = (id: string) => catalog?.venues.find((v) => v.id === id);
   const eventList = catalog
-    ? visibleEvents(catalog.events, catalog.venues, filters, now)
+    ? filterMobileEvents(
+        catalog.events,
+        catalog.venues,
+        {
+          mode: filterMode,
+          date: filterDate,
+          category: filterCategory,
+          district: filterDistrict,
+          q: filterQ,
+        },
+        now,
+      )
     : [];
+
   const venueList =
     catalog?.venues.filter(
-      (v) => !filters.district || v.district === filters.district,
+      (v) => !filterDistrict || v.district === filterDistrict,
     ) || [];
-  const sharedURL = (path: string) =>
-    `${process.env.EXPO_PUBLIC_WEB_URL || "http://localhost:3000"}${path}`;
-  const share = (path: string) =>
-    void Share.share({ message: sharedURL(path), url: sharedURL(path) }).catch(
-      () => setNotice("Не удалось поделиться ссылкой"),
-    );
+
   const homeEvents = catalog
-    ? visibleEvents(
+    ? filterMobileEvents(
         catalog.events,
         catalog.venues,
         {
           mode: homeMode,
           date: homeDate,
-          district: filters.district,
+          district: filterDistrict,
         },
         now,
       )
     : [];
+
   const homeVenues = venueList.filter(
     (v) =>
       homeEvents.some((e) => e.venueId === v.id) &&
-      (homeMode !== "now" || isOpenNow(v.hours, now)),
+      (homeMode !== "now" || isVenueOpenNow(v.hours, v.openNow, now)),
   );
-  const geoNotice = () => {
-    setShowDistrict(true);
-    setNotice("Геолокация пока не подключена. Выберите район вручную.");
+
+  const sharedURL = (path: string) => {
+    const webOrigin =
+      process.env.EXPO_PUBLIC_WEB_URL ||
+      (Platform.OS === "web" && typeof window !== "undefined"
+        ? window.location.origin
+        : "http://localhost:3000");
+    return `${webOrigin}${path}`;
   };
-  function chooseDistrict(district?: string) {
-    filter({ district });
-    setShowDistrict(false);
-    setNotice("");
-  }
-  const renderEvent = (item: Event) => (
+
+  const share = (path: string) =>
+    void Share.share({ message: sharedURL(path), url: sharedURL(path) }).catch(
+      () => setNotice("Не удалось поделиться ссылкой"),
+    );
+
+  const renderEvent = (item: MobileEvent) => (
     <EventCard
       key={item.id}
       item={item}
       compact={tab === "events"}
       venue={venue(item.venueId)}
-      saved={favorites.includes(item.id)}
-      onOpen={() => navigate({ kind: "event", id: item.id })}
-      onFavorite={() => void favorite(item.id)}
+      saved={favorites.includes(`event:${item.numericId}`)}
+      onOpen={() => {
+        void api.trackAnalytics("event_view", item.numericVenueId, item.numericId);
+        navigate({ kind: "event", id: item.id });
+      }}
+      onFavorite={() => void toggleFavorite("event", item.numericId)}
     />
   );
-  const renderVenue = (item: Venue) => (
+
+  const renderVenue = (item: MobileVenue) => (
     <VenueCard
       key={item.id}
       item={item}
-      onOpen={() => navigate({ kind: "venue", id: item.id })}
+      onOpen={() => {
+        void api.trackAnalytics("venue_view", item.numericId);
+        navigate({ kind: "venue", id: item.id });
+      }}
     />
   );
+
   const districtChips = (
     <ScrollView
       horizontal
@@ -343,52 +493,56 @@ function TuSochi() {
     >
       <Chip
         label="Весь Сочи"
-        active={!filters.district}
-        onPress={() => chooseDistrict()}
+        active={!filterDistrict}
+        onPress={() => {
+          setFilterDistrict(undefined);
+          setSelected(undefined);
+          setShowDistrict(false);
+        }}
       />
-      {districts.map((d) => (
+      {SOCHI_DISTRICTS.map((d) => (
         <Chip
           key={d}
           label={d}
-          active={filters.district === d}
-          onPress={() => chooseDistrict(d)}
+          active={filterDistrict === d}
+          onPress={() => {
+            setFilterDistrict(d);
+            setSelected(undefined);
+            setShowDistrict(false);
+          }}
         />
       ))}
     </ScrollView>
   );
-  function renderBooking(item: Booking) {
+
+  function renderBooking(item: MobileBooking) {
     const isExpanded = expanded === item.id;
     return (
       <Card key={item.id}>
-        <StatusBadge status={item.status} label={statusLabels[item.status]} />
-        <T size={20} weight="700">
-          {venue(item.venueId)?.name || "Заведение"}
+        <StatusBadge
+          status={item.status}
+          label={BOOKING_STATUS_LABELS[item.status] ?? item.status}
+        />
+        <T size={19} weight="700">
+          {item.venueName}
         </T>
         <View style={layout.row}>
           <Icon name="calendar" size={16} color={c.muted} />
           <T muted size={14}>
-            {dateLabel(item.visitAt)} · {timeLabel(item.visitAt)} · гостей:{" "}
-            {item.guests}
+            {formatDateRu(item.visitAt)} · {formatTimeRu(item.visitAt)} ·
+            гостей: {item.guests}
           </T>
         </View>
-        {item.status === "confirmed" && (
-          <Button
-            secondary
-            small
-            label="Подтверждение брони"
-            onPress={() => navigate({ kind: "confirmation", id: item.id })}
-          />
-        )}
         {item.alternativeAt && (
           <T size={14}>
-            Предлагают {dateLabel(item.alternativeAt)},{" "}
-            {timeLabel(item.alternativeAt)}
+            Предложено время: {formatDateRu(item.alternativeAt)},{" "}
+            {formatTimeRu(item.alternativeAt)}
           </T>
         )}
         <Button
           secondary
           small
-          label={isExpanded ? "Скрыть историю" : "Детали и история"}
+          label={isExpanded ? "Скрыть историю" : "История заявки"}
           onPress={() => setExpanded(isExpanded ? undefined : item.id)}
         />
         {isExpanded &&
@@ -403,14 +557,10 @@ function TuSochi() {
               }}
             >
               <T size={14} weight="600">
-                {statusLabels[h.status]}
+                {BOOKING_STATUS_LABELS[h.status] ?? h.status}
               </T>
               <T size={12} muted>
-                {dateLabel(h.at)} {timeLabel(h.at)} ·{" "}
-                {h.actor === "partner" ? "Сотрудник" : "Гость"}
-              </T>
-              <T size={13} muted>
-                {h.reason}
+                {formatDateRu(h.at)} {formatTimeRu(h.at)} · {h.reason}
               </T>
             </View>
           ))}
@@ -418,7 +568,7 @@ function TuSochi() {
           <Button
             disabled={actionBusy}
             label="Согласиться на новое время"
-            onPress={() => void action(item.id, "accept_alternative")}
+            onPress={() => void bookingAction(item.id, "accept_alternative")}
           />
         )}
         {["pending", "confirmed", "alternative_proposed"].includes(
@@ -430,7 +580,7 @@ function TuSochi() {
               <Button
                 disabled={actionBusy}
                 label="Да, отменить заявку"
-                onPress={() => void action(item.id, "cancel_guest")}
+                onPress={() => void bookingAction(item.id, "cancel_guest")}
               />
               <Button
                 secondary
@@ -449,6 +599,7 @@ function TuSochi() {
       </Card>
     );
   }
+
   const detailEvent =
     screen?.kind === "event"
       ? catalog?.events.find((e) => e.id === screen.id)
@@ -457,9 +608,11 @@ function TuSochi() {
     screen && (screen.kind === "venue" || screen.kind === "event")
       ? venue(detailEvent?.venueId || screen.id)
       : undefined;
+
   let body;
-  if (age === null) body = <Skeleton />;
-  else if (!age)
+  if (age === null) {
+    body = <Skeleton />;
+  } else if (!age) {
     body = (
       <Welcome
         onAccept={() => {
@@ -468,7 +621,7 @@ function TuSochi() {
         }}
       />
     );
-  else if (screen) {
+  } else if (screen) {
     if (screen.kind === "form") {
       const v = venue(screen.venueId);
       body = v ? (
@@ -476,10 +629,12 @@ function TuSochi() {
           key={`${v.id}-${screen.eventId || ""}`}
           venue={v}
           event={catalog?.events.find((e) => e.id === screen.eventId)}
-          onSuccess={(b) => {
-            setBookings((prev) => [b, ...prev.filter((x) => x.id !== b.id)]);
+          defaultName={displayName}
+          defaultPhone={userPhone}
+          onSuccess={() => {
+            void refreshAccount();
             selectTab("bookings");
-            setNotice("Заявка отправлена. Статус можно проверить здесь.");
+            setNotice("Заявка отправлена. Статус появится здесь.");
           }}
         />
       ) : (
@@ -499,25 +654,48 @@ function TuSochi() {
           />
           <Card>
             <T size={13} muted>
-              Пункт назначения
+              Маршрут в Яндекс Навигатор
             </T>
-            <T size={25} weight="700">
-              {destination.name.replace("Демо · ", "")}
+            <T size={22} weight="700">
+              {destination.name}
             </T>
             <T muted>{destination.address}</T>
             <T size={13} muted>
-              Схема демо-мест. Маршрут и время в пути покажет навигатор.
+              {destination.distanceKm} км · ~{destination.etaAutoMin} мин на авто
             </T>
             <Button
-              label="В путь"
+              label="В путь (Яндекс Навигатор)"
               icon="route"
+              onPress={() => {
+                void api.trackAnalytics("route_click", destination.numericId);
+                openURL(
+                  buildYandexNavigatorUrl(
+                    userCoords,
+                    destination.latitude,
+                    destination.longitude,
+                  ),
+                  buildYandexWebRouteUrl(
+                    userCoords,
+                    destination.latitude,
+                    destination.longitude,
+                  ),
+                );
+              }}
+            />
+            <Button
+              secondary
+              label="Открыть в системных картах"
               onPress={() =>
                 openURL(
                   Platform.OS === "ios"
                     ? `maps://?daddr=${destination.latitude},${destination.longitude}`
                     : Platform.OS === "android"
                       ? `geo:${destination.latitude},${destination.longitude}?q=${destination.latitude},${destination.longitude}`
-                      : `https://yandex.ru/maps/?rtext=~${destination.latitude},${destination.longitude}`,
+                      : buildYandexWebRouteUrl(
+                          userCoords,
+                          destination.latitude,
+                          destination.longitude,
+                        ),
                 )
               }
             />
@@ -529,60 +707,33 @@ function TuSochi() {
           body="Вернитесь в каталог и выберите заведение."
         />
       );
-    } else if (screen.kind === "confirmation") {
-      const booking = bookings.find((b) => b.id === screen.id);
-      const place = booking && venue(booking.venueId);
-      body =
-        booking && booking.status === "confirmed" ? (
-          <View style={{ gap: 20, paddingVertical: 32 }}>
-            <View
-              style={{
-                alignSelf: "center",
-                padding: 18,
-                borderWidth: 3,
-                borderColor: c.success,
-                backgroundColor: c.successBg,
-                borderRadius: 48,
-              }}
-            >
-              <Icon name="check" size={40} color={c.success} />
-            </View>
-            <T size={29} weight="700" style={{ textAlign: "center" }}>
-              Стол забронирован!
-            </T>
-            <Card>
-              <T size={21} weight="700">
-                {place?.name || "Заведение"}
-              </T>
-              <T>
-                {dateLabel(booking.visitAt)} · {timeLabel(booking.visitAt)} МСК
-              </T>
-              <T>Гостей: {booking.guests}</T>
-              {place && <T muted>{place.address}</T>}
-            </Card>
-            <Button label="Готово" onPress={() => selectTab("bookings")} />
-          </View>
-        ) : (
-          <Empty
-            title="Подтверждение недоступно"
-            body="Проверьте текущий статус в списке броней."
-          />
-        );
     } else if (detailVenue) {
-      const v = detailVenue,
-        e = detailEvent;
-      const id = e?.id || v.id;
+      const v = detailVenue;
+      const e = detailEvent;
+      const isFav = e
+        ? favorites.includes(`event:${e.numericId}`)
+        : favorites.includes(`venue:${v.numericId}`);
+      const shownQr =
+        activeDetailQr ||
+        qrPasses.find(
+          (p) =>
+            p.venueSlug === v.slug && (!e || p.eventName === e.name),
+        ) ||
+        null;
+
+      const isEventExpired = Boolean(e && Date.parse(e.endsAt) <= Date.now());
+
       body = (
         <View style={layout.stack}>
           <View>
             {e ? (
               <EventGallery
                 key={e.id}
-                artwork={e.artwork}
-                photos={e.photos ?? []}
+                artwork={e.numericId}
+                photos={e.coverPhoto ? [e.coverPhoto] : []}
               />
             ) : (
-              <Artwork index={5} photo={v.photos?.[0]} height={258} />
+              <Artwork index={5} photo={v.coverPhoto} height={240} />
             )}
             <View
               style={{
@@ -596,13 +747,14 @@ function TuSochi() {
               <IconButton
                 icon="heart"
                 onMedia
-                label={
-                  favorites.includes(id)
-                    ? "Убрать из избранного"
-                    : "Сохранить в избранное"
+                label={isFav ? "Убрать из избранного" : "В избранное"}
+                selected={isFav}
+                onPress={() =>
+                  void toggleFavorite(
+                    e ? "event" : "venue",
+                    e ? e.numericId : v.numericId,
+                  )
                 }
-                selected={favorites.includes(id)}
-                onPress={() => void favorite(id)}
               />
               <IconButton
                 icon="share"
@@ -614,90 +766,79 @@ function TuSochi() {
               />
             </View>
           </View>
+
           <T size={12} muted>
-            ДЕМО · {e ? "СОБЫТИЕ · 18+" : v.kind.toUpperCase()}
+            {e ? `${e.categoryLabel.toUpperCase()} · 18+` : `${v.kind.toUpperCase()} · ${v.district}`}
           </T>
-          <T size={28} weight="700">
-            {(e?.name || v.name).replace("Демо · ", "")}
+          <T size={26} weight="700">
+            {e?.name || v.name}
           </T>
-          {e && (
-            <Button
-              secondary
-              small
-              label={v.name}
-              onPress={() => navigate({ kind: "venue", id: v.id })}
-            />
+
+          <Button
+            disabled={actionBusy || isEventExpired}
+            label={
+              isEventExpired
+                ? "Мероприятие завершено"
+                : actionBusy
+                  ? "Формируем QR…"
+                  : shownQr
+                    ? "Обновить QR-код «Я иду»"
+                    : "Я иду · Получить QR-код"
+            }
+            onPress={() => void handleIssueQr(v, e)}
+          />
+
+          {shownQr && (
+            <Card>
+              <T size={16} weight="700" style={{ textAlign: "center" }}>
+                Ваш QR-билет для входа
+              </T>
+              <QrMatrix value={shownQr.shortCode} size={172} />
+              <T weight="700" style={{ textAlign: "center" }}>
+                {shownQr.shortCode}
+              </T>
+              <T size={12} muted style={{ textAlign: "center" }}>
+                Сохранён на устройстве · действует до{" "}
+                {formatDateRu(shownQr.expiresAt)}{" "}
+                {formatTimeRu(shownQr.expiresAt)}
+              </T>
+            </Card>
           )}
-          <T size={18} weight="700">
-            {e ? "О событии" : "О заведении"}
-          </T>
+
           <T size={15}>{e?.description || v.description}</T>
+
           <Card>
             <View style={layout.row}>
               <Icon name="calendar" size={20} color={c.link} />
               <T size={14}>
                 {e
-                  ? `${dateLabel(e.startsAt)}, ${timeLabel(e.startsAt)} — ${dateLabel(e.endsAt)}, ${timeLabel(e.endsAt)} (МСК)`
-                  : v.hours[0]
-                    ? `График ${hoursLabel(v.hours[0])} · МСК`
-                    : "Уточните часы работы"}
+                  ? `${formatDateRu(e.startsAt)}, ${formatTimeRu(e.startsAt)} — ${formatTimeRu(e.endsAt)} (МСК)`
+                  : `График ${hoursSummary(v.hours)} · МСК`}
               </T>
             </View>
             <View style={layout.row}>
               <Icon name="pin" size={20} color={c.link} />
               <T size={14} muted>
-                {v.address}
+                {v.address} ({v.distanceKm} км)
               </T>
             </View>
-            {e && (
-              <>
-                <View style={layout.row}>
-                  <Icon name="music" size={20} color={c.link} />
-                  <T size={14}>{e.artist}</T>
-                </View>
-                <View style={layout.row}>
-                  <Icon name="info" size={20} color={c.link} />
-                  <T size={14}>{e.entryInfo} · 18+</T>
-                </View>
-              </>
-            )}
           </Card>
-          <View style={[layout.row, { justifyContent: "space-between" }]}>
-            <T size={18} weight="700">
-              Где встречаемся
-            </T>
-            <Button
-              secondary
-              small
-              label="На карте"
-              onPress={() => {
-                selectTab("map");
-                filter({ district: v.district });
-                setSelected(v.id);
-              }}
-            />
-          </View>
-          <DemoMap
-            venues={[v]}
-            selected={v.id}
-            compact
-            onSelect={() => {
-              selectTab("map");
-              filter({ district: v.district });
-              setSelected(v.id);
-            }}
-          />
+
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Button
                 secondary
                 icon="phone"
                 label="Позвонить"
-                onPress={() =>
-                  setNotice(
-                    "Это демо-заведение: тестовый номер не принимает звонки.",
-                  )
-                }
+                disabled={!v.phone}
+                onPress={() => {
+                  if (!v.phone) {
+                    setNotice("Телефон площадки не указан.");
+                    return;
+                  }
+                  void api.trackAnalytics("call_click", v.numericId, e?.numericId);
+                  openURL(`tel:${v.phone.replace(/[^\d+]/g, "")}`);
+                }}
               />
             </View>
             <View style={{ flex: 1 }}>
@@ -709,35 +850,22 @@ function TuSochi() {
               />
             </View>
           </View>
-          {e && (
-            <Card>
-              <T weight="700">О заведении</T>
-              {renderVenue(v)}
-              <T muted size={14}>
-                {v.description}
-              </T>
-            </Card>
-          )}
-          <Card>
-            <T weight="700">Условия бронирования</T>
-            <T muted size={14}>
-              {v.rules}
-            </T>
-          </Card>
+
           {!e &&
             catalog?.events
               .filter((item) => item.venueId === v.id)
               .map(renderEvent)}
         </View>
       );
-    } else
+    } else {
       body = (
         <Empty
           title="Карточка недоступна"
-          body="Возможно, публикация скрыта. Вернитесь в каталог."
+          body="Вернитесь в каталог и обновите список."
         />
       );
-  } else if (tab === "home")
+    }
+  } else if (tab === "home") {
     body = (
       <View style={layout.stack}>
         <View style={layout.row}>
@@ -768,7 +896,7 @@ function TuSochi() {
               setSelected(v.id);
               navigate({ kind: "venue", id: v.id });
             }}
-            onRecenter={geoNotice}
+            onRecenter={requestGeo}
             onExpand={() => selectTab("map")}
           />
         ) : loading ? (
@@ -776,66 +904,57 @@ function TuSochi() {
         ) : (
           <Empty
             title="Не удалось загрузить"
-            body={error || "Проверьте соединение"}
+            body={error || "Проверьте подключение к интернету"}
             action={{ label: "Повторить", run: () => void refresh() }}
           />
         )}
+
         <View style={[layout.row, { justifyContent: "space-between" }]}>
           <View style={{ gap: 2 }}>
-            <T size={24} weight="700">
-              {homeMode === "date" ? "События на дату" : "Что сегодня"}
+            <T size={23} weight="700">
+              {homeMode === "now" ? "Открыто сейчас" : "Сегодня в Сочи"}
             </T>
             <T size={12} muted>
-              {homeEvents.length} событий · {filters.district || "Весь Сочи"}
+              {homeEvents.length} событий · {filterDistrict || "Весь Сочи"}
             </T>
           </View>
           <Button
             secondary
             small
-            label="Все →"
+            label="Вся афиша →"
             onPress={() => {
-              filter({
-                mode: homeMode,
-                date: homeDate,
-                q: undefined,
-                category: undefined,
-              });
-              setShowFilters(homeMode === "date");
+              setFilterMode(homeMode);
+              setFilterDate(homeDate);
               selectTab("events");
             }}
           />
         </View>
+
         {homeEvents.length
           ? homeEvents.slice(0, pageSize).map(renderEvent)
           : catalog && (
               <Empty
-                title="Пока тихо"
-                body="Посмотрите ближайшие даты — ваш вечер ещё впереди."
+                title="Сейчас тихо"
+                body="Переключите режим на «Сегодня вечером» или «Ближайшие»."
                 action={{
                   label: "Все ближайшие",
                   run: () => {
-                    filter({ mode: "all", q: undefined, category: undefined });
+                    setFilterMode("all");
                     selectTab("events");
                   },
                 }}
               />
             )}
-        {homeEvents.length > pageSize && (
-          <Button
-            secondary
-            label="Показать ещё"
-            onPress={() => setPageSize((n) => n + 6)}
-          />
-        )}
+
         <View style={layout.section}>
-          <T size={22} weight="700">
-            Места с характером
+          <T size={21} weight="700">
+            Площадки Сочи
           </T>
           {venueList.map(renderVenue)}
         </View>
       </View>
     );
-  else if (tab === "events")
+  } else if (tab === "events") {
     body = (
       <View style={layout.stack}>
         <View style={[layout.row, { justifyContent: "space-between" }]}>
@@ -849,12 +968,12 @@ function TuSochi() {
             onPress={() => setSearchOpen(!searchOpen)}
           />
         </View>
-        {(searchOpen || !!filters.q) && (
+        {(searchOpen || !!filterQ) && (
           <Field
-            label="Поиск по событию, месту или артисту"
-            placeholder="Что ищем сегодня?"
-            value={filters.q || ""}
-            onChangeText={(q) => filter({ q })}
+            label="Поиск события, места или артиста"
+            placeholder="DJ, караоке, бар…"
+            value={filterQ}
+            onChangeText={setFilterQ}
           />
         )}
         <ScrollView
@@ -864,18 +983,19 @@ function TuSochi() {
         >
           <Chip
             label="Все форматы"
-            active={!filters.category}
-            onPress={() => filter({ category: undefined })}
+            active={!filterCategory}
+            onPress={() => setFilterCategory(undefined)}
           />
-          {categories.map((x) => (
+          {(catalog?.categories || []).map((x) => (
             <Chip
-              key={x.id}
+              key={x.slug}
               label={x.label}
-              active={filters.category === x.id}
-              onPress={() => filter({ category: x.id })}
+              active={filterCategory === x.slug}
+              onPress={() => setFilterCategory(x.slug)}
             />
           ))}
         </ScrollView>
+
         <View style={[layout.row, { justifyContent: "space-between" }]}>
           <T size={13} muted>
             {eventList.length} событий
@@ -884,10 +1004,11 @@ function TuSochi() {
             secondary
             small
             icon="calendar"
-            label="Дата"
+            label="Время / дата"
             onPress={() => setShowFilters(!showFilters)}
           />
         </View>
+
         {showFilters && (
           <View style={{ gap: 8 }}>
             <ScrollView
@@ -895,56 +1016,50 @@ function TuSochi() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8 }}
             >
-              {[
-                { label: "Сейчас", mode: "now" },
-                { label: "Сегодня вечером", mode: "tonight" },
-                { label: "Выбрать дату", mode: "date" },
-                { label: "Ближайшие", mode: "all" },
-              ].map((x) => (
+              {(
+                [
+                  { label: "Сейчас", mode: "now" },
+                  { label: "Сегодня вечером", mode: "tonight" },
+                  { label: "На дату", mode: "date" },
+                  { label: "Ближайшие", mode: "all" },
+                ] as const
+              ).map((x) => (
                 <Chip
                   key={x.mode}
                   label={x.label}
-                  active={filters.mode === x.mode}
-                  onPress={() => filter({ mode: x.mode as Filters["mode"] })}
+                  active={filterMode === x.mode}
+                  onPress={() => setFilterMode(x.mode)}
                 />
               ))}
             </ScrollView>
-            {filters.mode === "date" && (
+            {filterMode === "date" && (
               <Field
                 label="Дата афиши (ГГГГ-ММ-ДД)"
-                value={filters.date}
-                onChangeText={(date) => filter({ date })}
+                value={filterDate}
+                onChangeText={setFilterDate}
                 maxLength={10}
               />
             )}
           </View>
         )}
-        {loading && !catalog ? (
-          <Skeleton />
-        ) : !catalog ? (
-          <Empty
-            title="Не удалось загрузить"
-            body={error || "Проверьте соединение"}
-            action={{ label: "Повторить", run: () => void refresh() }}
-          />
-        ) : eventList.length ? (
-          eventList.slice(0, pageSize).map(renderEvent)
-        ) : (
-          <Empty
-            title="Пока тихо"
-            body="Попробуйте другой формат, район или дату."
-            action={{
-              label: "Сбросить фильтры",
-              run: () =>
-                filter({
-                  mode: "all",
-                  q: undefined,
-                  category: undefined,
-                  district: undefined,
-                }),
-            }}
-          />
-        )}
+
+        {eventList.length
+          ? eventList.slice(0, pageSize).map(renderEvent)
+          : catalog && (
+              <Empty
+                title="Событий не найдено"
+                body="Измените категорию, район или режим времени."
+                action={{
+                  label: "Сбросить фильтры",
+                  run: () => {
+                    setFilterMode("all");
+                    setFilterCategory(undefined);
+                    setFilterDistrict(undefined);
+                    setFilterQ("");
+                  },
+                }}
+              />
+            )}
         {eventList.length > pageSize && (
           <Button
             secondary
@@ -952,112 +1067,102 @@ function TuSochi() {
             onPress={() => setPageSize((n) => n + 6)}
           />
         )}
-        <Button
-          secondary
-          icon="calendar"
-          label="Добавить мероприятие заведения"
-          onPress={() => openURL(sharedURL("/partner/events"))}
-        />
       </View>
     );
-  else if (tab === "map")
+  } else if (tab === "map") {
     body = (
       <View style={layout.stack}>
         <T size={28} weight="700">
-          Карта мест
-        </T>
-        <T muted size={14}>
-          Выберите район и нажмите на метку.
+          Карта мест Сочи
         </T>
         <DemoMap
           venues={venueList}
           selected={selected}
           onSelect={(v) => setSelected(v.id)}
-          onRecenter={geoNotice}
+          onRecenter={requestGeo}
         />
         {selected && venue(selected) && renderVenue(venue(selected)!)}
-        <T size={20} weight="700">
-          Места в районе
-        </T>
         {venueList.filter((v) => v.id !== selected).map(renderVenue)}
-        {!venueList.length && (
-          <Empty
-            title="Мест пока нет"
-            body="Попробуйте другой район или обновите каталог."
-          />
-        )}
       </View>
     );
-  else if (tab === "bookings")
+  } else if (tab === "bookings") {
     body = (
       <View style={layout.stack}>
         <T size={28} weight="700">
-          Твои планы
-        </T>
-        <T muted size={14}>
-          Ответы заведений и детали будущих встреч.
+          Мои бронирования
         </T>
         <Button
           secondary
           small
           label={bookingLoading ? "Обновляем…" : "Обновить статусы"}
           disabled={bookingLoading}
-          onPress={() => void refreshBookings()}
+          onPress={() => void refreshAccount()}
         />
-        {bookingError && (
-          <Card style={{ backgroundColor: c.dangerBg }}>
-            <T size={14} style={{ color: c.danger }}>
-              {bookingError}
-            </T>
-            <T size={13} muted>
-              Сохранённые статусы могут быть неактуальны.
-            </T>
-          </Card>
-        )}
-        {bookingLoading && !bookings.length ? (
-          <Skeleton />
-        ) : bookings.length ? (
+        {bookingError ? (
+          <T size={13} style={{ color: c.danger }}>
+            {bookingError}
+          </T>
+        ) : null}
+        {bookings.length ? (
           bookings.map(renderBooking)
         ) : (
           <Empty
-            title="Вечер ещё не спланирован"
-            body="Выберите место и отправьте заявку на столик. Ответ появится здесь."
-            action={{ label: "Найти своё место", run: () => selectTab("home") }}
+            title="Заявок пока нет"
+            body="Откройте заведение и забронируйте столик."
+            action={{ label: "Выбрать место", run: () => selectTab("home") }}
           />
         )}
       </View>
     );
-  else if (tab === "favorites")
+  } else if (tab === "favorites") {
     body = (
       <View style={layout.stack}>
-        <T size={30} weight="700">
+        <T size={28} weight="700">
           Избранное
         </T>
         {catalog?.events
-          .filter((e) => favorites.includes(e.id))
+          .filter((e) => favorites.includes(`event:${e.numericId}`))
           .map(renderEvent)}
         {catalog?.venues
-          .filter((v) => favorites.includes(v.id))
+          .filter((v) => favorites.includes(`venue:${v.numericId}`))
           .map(renderVenue)}
-        {!catalog ||
-        ![...catalog.events, ...catalog.venues].some((item) =>
-          favorites.includes(item.id),
-        ) ? (
+        {!favorites.length && (
           <Empty
             title="Пока ничего не сохранено"
             body="Нажмите на сердце в карточке места или события."
             action={{ label: "В афишу", run: () => selectTab("events") }}
           />
-        ) : null}
+        )}
       </View>
     );
-  else
+  } else {
     body = (
       <Profile
+        signedInEmail={signedInEmail}
+        displayName={displayName}
         count={favorites.length}
+        qrPasses={qrPasses}
+        business={business}
+        onSignInEmail={async (email, pass, register) => {
+          if (register) await mobileSession.registerEmail(email, pass);
+          else await mobileSession.signInEmail(email, pass);
+        }}
+        onSignInGoogleWeb={async () => {
+          await mobileSession.signInGoogleWeb();
+        }}
+        onSignOut={() => mobileSession.signOut()}
+        onVerifyQr={async (code) => {
+          const res = await api.verifyQrPass(code);
+          await refreshAccount();
+          return `Визит подтверждён: ${res.guestName} (${res.eventName})`;
+        }}
+        onStaffBooking={async (id, action) => {
+          await api.businessBookingAction(id, action);
+          await refreshAccount();
+        }}
         onFavorites={() => selectTab("favorites")}
         onBookings={() => selectTab("bookings")}
-        onPartner={() => openURL(sharedURL("/partner/events"))}
+        onPartner={() => openURL(sharedURL("/partner"))}
         theme={theme}
         chooseTheme={chooseTheme}
         busy={actionBusy}
@@ -1069,7 +1174,10 @@ function TuSochi() {
         version={appConfig.expo.version}
       />
     );
+  }
+
   const form = age && screen?.kind === "form";
+
   return (
     <ThemeContext.Provider value={c}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
@@ -1108,11 +1216,9 @@ function TuSochi() {
                       ? "Бронирование"
                       : screen.kind === "route"
                         ? "Маршрут"
-                        : screen.kind === "confirmation"
-                          ? "Подтверждение"
-                          : detailEvent
-                            ? "Событие"
-                            : "Заведение"}
+                        : detailEvent
+                          ? "Событие"
+                          : "Заведение"}
                   </T>
                 </View>
               ) : (
@@ -1124,8 +1230,7 @@ function TuSochi() {
                 {canChooseDistrict && (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Выбрать район: ${filters.district || "Весь Сочи"}`}
-                    aria-expanded={showDistrict}
+                    accessibilityLabel={`Выбрать район: ${filterDistrict || "Весь Сочи"}`}
                     onPress={() => setShowDistrict(!showDistrict)}
                     style={{
                       minHeight: 44,
@@ -1137,7 +1242,7 @@ function TuSochi() {
                   >
                     <Icon name="pin" size={16} color={c.muted} />
                     <T size={12} muted>
-                      {filters.district || "Сочи"}
+                      {filterDistrict || "Сочи"}
                     </T>
                     <Icon name="down" size={12} color={c.muted} />
                   </Pressable>
@@ -1152,6 +1257,7 @@ function TuSochi() {
               </View>
             </View>
           )}
+
           {canChooseDistrict && showDistrict && (
             <View
               style={{ paddingHorizontal: geometry.gutter, paddingVertical: 4 }}
@@ -1159,7 +1265,8 @@ function TuSochi() {
               {districtChips}
             </View>
           )}
-          {notice && (
+
+          {notice ? (
             <View
               style={{
                 paddingLeft: 16,
@@ -1182,11 +1289,12 @@ function TuSochi() {
                 onPress={() => setNotice("")}
               />
             </View>
-          )}
-          {age && (offline || error) && catalog && (
-            <View style={{ padding: 12, gap: 8, backgroundColor: c.warningBg }}>
+          ) : null}
+
+          {age && offline && catalog && (
+            <View style={{ padding: 12, gap: 6, backgroundColor: c.warningBg }}>
               <T size={12} style={{ color: c.warning }}>
-                {offline ? "Нет сети · показаны сохранённые данные" : error}
+                Нет сети · показаны сохранённые афиша и активные QR-коды
               </T>
               <Button
                 secondary
@@ -1196,6 +1304,7 @@ function TuSochi() {
               />
             </View>
           )}
+
           <KeyboardAvoidingView
             style={{ flex: 1 }}
             behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -1205,7 +1314,6 @@ function TuSochi() {
             ) : (
               <>
                 <ScrollView
-                  key={`${tab}-${screen?.kind || ""}-${screen && "id" in screen ? screen.id : ""}`}
                   keyboardShouldPersistTaps="handled"
                   contentContainerStyle={{
                     padding: geometry.gutter,
@@ -1217,7 +1325,7 @@ function TuSochi() {
                       refreshing={tab === "bookings" ? bookingLoading : loading}
                       onRefresh={() =>
                         void (tab === "bookings"
-                          ? refreshBookings()
+                          ? refreshAccount()
                           : refresh())
                       }
                       tintColor={c.primary}
@@ -1226,11 +1334,12 @@ function TuSochi() {
                 >
                   {body}
                 </ScrollView>
+
                 {age && screen && detailVenue && (
                   <View
                     testID="detail-sticky-action"
                     style={{
-                      padding: 16,
+                      padding: 14,
                       borderTopWidth: 1,
                       borderTopColor: c.border,
                       backgroundColor: c.surface,
@@ -1239,17 +1348,24 @@ function TuSochi() {
                     {detailVenue.acceptsBookings ? (
                       <Button
                         label="Забронировать столик"
-                        onPress={() =>
+                        onPress={() => {
+                          if (!signedInEmail) {
+                            selectTab("profile");
+                            setNotice(
+                              "Войдите в Профиль, чтобы забронировать столик.",
+                            );
+                            return;
+                          }
                           navigate({
                             kind: "form",
                             venueId: detailVenue.id,
                             eventId: detailEvent?.id,
-                          })
-                        }
+                          });
+                        }}
                       />
                     ) : (
                       <T size={14} muted>
-                        Заведение временно не принимает заявки
+                        Заведение сейчас не принимает заявки на столик
                       </T>
                     )}
                   </View>
@@ -1257,6 +1373,7 @@ function TuSochi() {
               </>
             )}
           </KeyboardAvoidingView>
+
           {age && !screen && (
             <View
               testID="bottom-navigation"

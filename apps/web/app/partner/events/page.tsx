@@ -1,5 +1,9 @@
-import { StaffPanel } from "../../../components/StaffPanel";
-export const metadata = { title: "Мероприятия заведения" };
-export default function VenueEvents() {
-  return <StaffPanel role="partner" eventsOnly />;
+import { BusinessPortal } from "../../../components/BusinessPortal.tsx";
+
+export const metadata = {
+  title: "Мероприятия заведения · TuSochi Business",
+};
+
+export default function PartnerEventsPage() {
+  return <BusinessPortal defaultTab="events" />;
 }

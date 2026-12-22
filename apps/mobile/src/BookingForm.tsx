@@ -1,31 +1,32 @@
 import { useState, useRef } from "react";
 import { View, ScrollView, ImageBackground } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { loungePhoto } from "./photos";
 import * as Crypto from "expo-crypto";
 import { geometry } from "@tusochi/tokens";
-import {
-  DEMO_NAME,
-  DEMO_PHONE,
-  localDateTime,
-  moscowDate,
-  timeLabel,
-  dateLabel,
-  type Venue,
-  type Event,
-  type Booking,
-  type BookingInput,
-} from "@tusochi/shared";
+import { loungePhoto } from "./photos";
 import { api } from "./api";
+import {
+  formatDateRu,
+  formatTimeRu,
+  localMoscowToIso,
+  moscowDate,
+  type MobileEvent,
+  type MobileVenue,
+} from "./sochi";
 import { T, Field, Button, Check, Card, Chip, useTheme } from "./ui";
+
 export function BookingForm({
   venue,
   event,
+  defaultName = "",
+  defaultPhone = "",
   onSuccess,
 }: {
-  venue: Venue;
-  event?: Event;
-  onSuccess: (booking: Booking) => void;
+  venue: MobileVenue;
+  event?: MobileEvent;
+  defaultName?: string;
+  defaultPhone?: string;
+  onSuccess: () => void;
 }) {
   const c = useTheme();
   const [defaultVisit] = useState(() =>
@@ -37,51 +38,57 @@ export function BookingForm({
           ),
         )
       : new Date(
-          localDateTime(moscowDate(new Date(Date.now() + 86400000)), "20:00"),
+          localMoscowToIso(
+            moscowDate(new Date(Date.now() + 86400000)),
+            "20:00",
+          ),
         ),
   );
-  const defaultTime = timeLabel(defaultVisit.toISOString());
-  const [date, setDate] = useState(moscowDate(defaultVisit)),
-    [time, setTime] = useState(defaultTime),
-    [guests, setGuests] = useState("2"),
-    [comment, setComment] = useState<BookingInput["comment"]>("");
-  const [age, setAge] = useState(false),
-    [rules, setRules] = useState(false),
-    [privacy, setPrivacy] = useState(false),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+  const defaultTime = formatTimeRu(defaultVisit.toISOString());
+  const [date, setDate] = useState(moscowDate(defaultVisit));
+  const [time, setTime] = useState(defaultTime);
+  const [guests, setGuests] = useState("2");
+  const [guestName, setGuestName] = useState(defaultName);
+  const [guestPhone, setGuestPhone] = useState(defaultPhone);
+  const [comment, setComment] = useState("");
+  const [age, setAge] = useState(false);
+  const [rules, setRules] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [key] = useState(() =>
     Array.from(Crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join(""),
   );
   const submitting = useRef(false);
+
   async function submit() {
-    if (submitting.current || !age || !rules || !privacy) return;
+    if (submitting.current || !age || !rules) return;
     setError("");
     if (!/^\d+$/.test(guests)) {
       setError("Укажите число гостей");
       return;
     }
+    if (guestName.trim().length < 2 || guestPhone.trim().length < 6) {
+      setError("Укажите имя и контактный телефон");
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     try {
-      const result = await api.book(
+      await api.book(
         {
-          venueId: venue.id,
-          eventId: event?.id,
-          visitAt: localDateTime(date, time),
+          venueId: venue.numericId,
+          eventId: event?.numericId,
+          visitAt: localMoscowToIso(date, time),
           guests: Number(guests),
-          name: DEMO_NAME,
-          phone: DEMO_PHONE,
-          ageConfirmed: true,
-          rulesAccepted: true,
-          privacyAccepted: true,
-          comment,
+          guestName: guestName.trim(),
+          guestPhone: guestPhone.trim(),
+          comment: comment.trim(),
         },
         key,
       );
-      onSuccess(result);
+      onSuccess();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -89,6 +96,7 @@ export function BookingForm({
       setBusy(false);
     }
   }
+
   return (
     <View style={{ flex: 1 }}>
       <ScrollView
@@ -101,31 +109,37 @@ export function BookingForm({
       >
         <ImageBackground
           accessible={false}
-          source={venue.photos?.[0] ? { uri: venue.photos[0] } : loungePhoto}
+          source={
+            venue.coverPhoto.startsWith("http")
+              ? { uri: venue.coverPhoto }
+              : loungePhoto
+          }
           style={{
-            minHeight: 172,
+            minHeight: 164,
             justifyContent: "flex-end",
             borderRadius: 14,
             overflow: "hidden",
           }}
         >
           <LinearGradient
-            colors={["transparent", "rgba(6,5,12,0.93)"]}
+            colors={["transparent", "rgba(7,9,15,0.93)"]}
             style={{ padding: 14, paddingTop: 36, gap: 3 }}
           >
-            <T size={24} weight="700" style={{ color: "#fff" }}>
-              {venue.name.replace("Демо · ", "")}
+            <T size={22} weight="700" style={{ color: "#FFFFFF" }}>
+              {venue.name}
             </T>
-            <T size={13} style={{ color: "#E5DFE6" }}>
+            <T size={13} style={{ color: "#E2E8F0" }}>
               {venue.kind} · {venue.district}
             </T>
           </LinearGradient>
         </ImageBackground>
+
         <T size={13} muted>
           {venue.address}
           {event ? ` · ${event.name}` : ""}
         </T>
-        <View style={{ gap: 4 }}>
+
+        <View style={{ gap: 6 }}>
           <T size={16} weight="700">
             Дата визита
           </T>
@@ -135,12 +149,12 @@ export function BookingForm({
             contentContainerStyle={{ gap: 8 }}
           >
             {[0, 1, 2].map((i) => {
-              const d = new Date(defaultVisit.getTime() + i * 86400000),
-                value = moscowDate(d);
+              const d = new Date(defaultVisit.getTime() + i * 86400000);
+              const value = moscowDate(d);
               return (
                 <Chip
                   key={value}
-                  label={dateLabel(d.toISOString())}
+                  label={formatDateRu(d.toISOString())}
                   active={date === value}
                   onPress={() => setDate(value)}
                 />
@@ -154,7 +168,8 @@ export function BookingForm({
             maxLength={10}
           />
         </View>
-        <View style={{ gap: 4 }}>
+
+        <View style={{ gap: 6 }}>
           <T size={16} weight="700">
             Время · МСК
           </T>
@@ -183,63 +198,44 @@ export function BookingForm({
             maxLength={5}
           />
         </View>
-        <View style={{ gap: 4 }}>
-          <T size={16} weight="700">
-            Количество гостей
-          </T>
-          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            {[1, 2, 3, 4, 6, 8]
-              .filter((n) => n <= venue.maxGuests)
-              .map((n) => (
-                <Chip
-                  key={n}
-                  label={`${n}`}
-                  active={guests === String(n)}
-                  onPress={() => setGuests(String(n))}
-                />
-              ))}
-          </View>
-          <Field
-            label={`Количество гостей (1–${venue.maxGuests})`}
-            value={guests}
-            onChangeText={setGuests}
-            keyboardType="number-pad"
-            maxLength={2}
-          />
-        </View>
+
+        <Field
+          label={`Количество гостей (1–${venue.maxGuests})`}
+          value={guests}
+          onChangeText={setGuests}
+          keyboardType="number-pad"
+          maxLength={2}
+        />
+
+        <Field
+          label="Ваше имя"
+          placeholder="Как к вам обращаться"
+          value={guestName}
+          onChangeText={setGuestName}
+        />
+
+        <Field
+          label="Контактный телефон"
+          placeholder="+7 (999) 000-00-00"
+          keyboardType="phone-pad"
+          value={guestPhone}
+          onChangeText={setGuestPhone}
+        />
+
+        <Field
+          label="Пожелание к столику"
+          placeholder="Терраса, у сцены, день рождения"
+          value={comment}
+          onChangeText={setComment}
+        />
+
         <Card>
-          <T size={13} muted>
-            Тестовые контакты
-          </T>
-          <T weight="600">{DEMO_NAME}</T>
-          <T>{DEMO_PHONE}</T>
-          <T size={12} muted>
-            Демо-данные: реальные контакты вводить не нужно.
-          </T>
-        </Card>
-        <T weight="700">Пожелание</T>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {(["", "Тихая зона", "У окна", "Отмечаем праздник"] as const).map(
-            (v) => (
-              <Chip
-                key={v}
-                label={v || "Без пожеланий"}
-                active={comment === v}
-                onPress={() => setComment(v)}
-              />
-            ),
-          )}
-        </View>
-        <Card>
-          <T weight="700">До отправки заявки</T>
+          <T weight="700">Условия заведения</T>
           <T size={14} muted>
-            {venue.rules}
-          </T>
-          <T size={13} muted>
-            Демо-политика: вымышленные контакты передаются сотруднику для
-            ответа. Заявки привязаны к устройству. Удаление доступно в Профиле.
+            {venue.rules || "Бронь подтверждается сотрудником заведения."}
           </T>
         </Card>
+
         <View style={{ gap: 4 }}>
           <Check
             label="Мне уже исполнилось 18 лет"
@@ -247,17 +243,13 @@ export function BookingForm({
             onChange={() => setAge(!age)}
           />
           <Check
-            label="Принимаю правила бронирования"
+            label="Принимаю правила бронирования заведения"
             value={rules}
             onChange={() => setRules(!rules)}
           />
-          <Check
-            label="Согласен с демо-политикой обработки данных"
-            value={privacy}
-            onChange={() => setPrivacy(!privacy)}
-          />
         </View>
       </ScrollView>
+
       <View
         testID="booking-sticky-action"
         style={{
@@ -268,21 +260,16 @@ export function BookingForm({
           backgroundColor: c.surface,
         }}
       >
-        {error && (
-          <View accessibilityLiveRegion="polite">
-            <T size={13} style={{ color: c.danger }}>
-              {error}
-            </T>
-          </View>
-        )}
+        {error ? (
+          <T size={13} style={{ color: c.danger }}>
+            {error}
+          </T>
+        ) : null}
         <Button
           label={busy ? "Отправляем…" : "Отправить заявку"}
           onPress={() => void submit()}
-          disabled={busy || !age || !rules || !privacy}
+          disabled={busy || !age || !rules}
         />
-        <T size={11} muted style={{ textAlign: "center" }}>
-          Бесплатно · подтверждение после ответа заведения
-        </T>
       </View>
     </View>
   );

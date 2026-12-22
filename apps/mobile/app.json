@@ -2,23 +2,31 @@
   "expo": {
     "name": "TuSochi",
     "slug": "tusochi",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "scheme": "tusochi",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.tusochi.demo",
+      "bundleIdentifier": "app.tusochi.mobile",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSLocalNetworkUsageDescription": "TuSochi подключается к тестовому серверу в вашей сети, чтобы загружать афишу и отправлять заявки на бронь.",
+        "NSLocationWhenInUseUsageDescription": "TuSochi использует вашу геолокацию, чтобы показать ближайшие открытые заведения Сочи и время в пути.",
+        "LSApplicationQueriesSchemes": [
+          "yandexnavi",
+          "yandexmaps"
+        ],
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }
       }
     },
     "android": {
-      "package": "app.tusochi.demo",
+      "package": "app.tusochi.mobile",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ]
@@ -28,7 +36,7 @@
     ],
     "web": {
       "bundler": "metro",
-      "name": "TuSochi · Тестовая сборка"
+      "name": "TuSochi"
     },
     "updates": {
       "enabled": false
